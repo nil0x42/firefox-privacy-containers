@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
@@ -7,15 +7,15 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { clearTimeout, setTimeout } from "node:timers";
+import webExt from "web-ext";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const manifest = JSON.parse(await readFile(path.join(root, "manifest.json")));
 const archive = path.join(root, "dist", `privacy-containers-${manifest.version}.xpi`);
-const stage = await mkdtemp(path.join(os.tmpdir(), "privacy-containers-firefox-"));
+const tempDir = await mkdtemp(path.join(os.tmpdir(), "privacy-containers-firefox-"));
+const stage = path.join(tempDir, "addon");
 const requests = [];
-let firefox;
-let output = "";
-let timeout;
+const smoke = process.argv.includes("--smoke");
 let complete;
 const result = new Promise((resolve) => { complete = resolve; });
 
@@ -83,18 +83,12 @@ const proxy = http.createServer((request, response) => {
   request.pipe(upstream);
 });
 
-async function command(binary, args) {
-  const child = spawn(binary, args, { cwd: root, stdio: "inherit" });
-  const [code] = await once(child, "exit");
-  assert.equal(code, 0, `${binary} failed`);
-}
-
-try {
+async function prepareIntegrationTests() {
   origin.listen(0, "127.0.0.1");
   await once(origin, "listening");
   proxy.listen(0, "127.0.0.1");
   await once(proxy, "listening");
-  await command("unzip", ["-q", archive, "-d", stage]);
+  execFileSync("unzip", ["-q", archive, "-d", stage]);
   await cp(path.join(root, "tests/firefox"), path.join(stage, "tests/firefox"), { recursive: true });
   const testManifest = JSON.parse(await readFile(path.join(stage, "manifest.json")));
   // Pre-grant the optional permission in this disposable profile only.
@@ -108,45 +102,61 @@ try {
     control: `http://127.0.0.1:${origin.address().port}`,
     proxyPort: proxy.address().port,
   }));
-  firefox = spawn(process.execPath, [
-    path.join(root, "node_modules/web-ext/bin/web-ext.js"), "run",
-    "--source-dir", stage,
-    "--firefox", process.env.FIREFOX_BINARY || "firefox",
-    "--no-input", "--no-reload", "--verbose", "--args=-headless",
-    "--pref=privacy.userContext.enabled=true",
-    "--pref=network.proxy.allow_hijacking_localhost=true",
-    // Older Firefox treats proxied localhost as insecure. Only the local
-    // test origin needs a secure context for Cache Storage.
-    "--pref=dom.securecontext.allowlist=localhost",
-    "--pref=dom.caches.testing.enabled=true",
-  ], { cwd: root, env: { ...process.env, MOZ_WEBRENDER: "0" } });
-  for (const stream of [firefox.stdout, firefox.stderr]) {
-    stream.on("data", (chunk) => { output += chunk; });
+}
+
+async function runFirefox() {
+  // Keep the temporary profile beside the staged extension, never inside it.
+  process.env.TMPDIR = tempDir;
+  process.env.MOZ_WEBRENDER = "0";
+  const runner = await webExt.cmd.run({
+    sourceDir: smoke ? root : stage,
+    firefox: process.env.FIREFOX_BINARY || "firefox",
+    args: ["-headless"],
+    noInput: true,
+    noReload: true,
+    pref: smoke ? {} : {
+      "privacy.userContext.enabled": true,
+      "network.proxy.allow_hijacking_localhost": true,
+      // Older Firefox treats proxied localhost as insecure.
+      "dom.securecontext.allowlist": "localhost",
+      "dom.caches.testing.enabled": true,
+    },
+  });
+  const stopped = new Promise((resolve) => { runner.registerCleanup(resolve); });
+  try {
+    if (smoke) return;
+    stopped.then(() => complete({ error: "Firefox exited before reporting results." }));
+    await verifyResults();
+  } finally {
+    await runner.exit();
+    await stopped;
   }
-  firefox.on("error", (error) => complete({ error: error.stack }));
-  firefox.on("exit", (code, signal) => complete({ error: `Firefox runner exited: ${code ?? signal}` }));
-  timeout = setTimeout(() => complete({ error: "Firefox integration tests exceeded 90 seconds" }), 90000);
+}
+
+async function verifyResults() {
   const report = await result;
   for (const name of report.passed || []) console.log(`PASS ${name}`);
   assert.ok(!report.error, report.error);
   assert.equal(report.passed?.length, 22, "Not all browser scenarios completed");
   console.log(`Firefox ${report.firefox}: all integration scenarios passed`);
-} catch (error) {
-  console.error(output);
-  console.error(error);
-  process.exitCode = 1;
+}
+
+const timeout = setTimeout(() => {
+  complete({ error: "Timed out waiting for Firefox." });
+  // Give a stuck browser a chance to close before forcing the runner to exit.
+  setTimeout(() => process.exit(1), 5000).unref();
+}, smoke ? 30000 : 90000);
+
+try {
+  if (!smoke) await prepareIntegrationTests();
+  await runFirefox();
 } finally {
-  clearTimeout(timeout);
-  if (firefox && firefox.exitCode === null && firefox.signalCode === null) {
-    const stopped = once(firefox, "exit");
-    firefox.kill("SIGTERM");
-    const timer = setTimeout(() => firefox.kill("SIGKILL"), 5000);
-    await stopped;
-    clearTimeout(timer);
-  }
   for (const server of [proxy, origin]) {
-    server.closeAllConnections();
-    await new Promise((resolve) => { server.close(resolve); });
+    if (server.listening) {
+      server.closeAllConnections();
+      await new Promise((resolve) => { server.close(resolve); });
+    }
   }
-  await rm(stage, { recursive: true, force: true, maxRetries: 3 });
+  await rm(tempDir, { recursive: true, force: true, maxRetries: 3 });
+  clearTimeout(timeout);
 }

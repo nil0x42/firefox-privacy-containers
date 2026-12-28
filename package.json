@@ -17,7 +17,7 @@
     "lint:js": "eslint .",
     "package": "bash dev/package-addon.sh",
     "package:check": "bash dev/check-package.sh",
-    "smoke:firefox": "bash dev/smoke-firefox.sh",
+    "smoke:firefox": "node dev/test-firefox.js --smoke",
     "test:firefox": "npm run package && node dev/test-firefox.js",
     "test": "node --test tests/*.test.js"
   },
