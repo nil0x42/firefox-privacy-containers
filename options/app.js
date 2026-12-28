@@ -11,6 +11,8 @@ import {
 } from "./config-client.js";
 import * as OptionsUi from "../domain/ui-state.js";
 import * as Container from "../domain/containers.js";
+import { notifyBackgroundContainersChanged, reorderContainer, withContainerStateLock } from "./container-order.js";
+import { importShortcutSnapshot, onShortcutChange } from "./shortcut-assignments.js";
 import { createId } from "../domain/ids.js";
 import * as Shortcut from "../domain/shortcuts.js";
 import {
@@ -1163,144 +1165,6 @@ async function refreshCommands() {
   state.commands = await browser.commands.getAll();
 }
 
-async function notifyBackgroundContainersChanged() {
-  const response = await browser.runtime.sendMessage({
-    type: "containers-changed",
-  });
-
-  if (!response || response.ok !== true) {
-    throw new Error("Failed to refresh background container shortcuts.");
-  }
-}
-
-function slotSupportsCommands(slot) {
-  return Number.isInteger(slot) && slot >= 0 && slot < Shortcut.SHORTCUT_SLOT_COUNT;
-}
-
-function getSlotCommandNames(slot) {
-  return [
-    Shortcut.getOpenContainerSlotCommandName(slot),
-    Shortcut.getReopenContainerSlotCommandName(slot),
-  ];
-}
-
-function getCommandShortcutSnapshot(commandNames, commands) {
-  const commandsByName = new Map(
-    (commands || []).map((command) => [command.name, command.shortcut || ""]),
-  );
-
-  return new Map(
-    commandNames.map((name) => [name, commandsByName.get(name) || ""]),
-  );
-}
-
-function buildSwappedShortcutSnapshot(slotA, slotB, currentShortcuts) {
-  const [openA, reopenA] = getSlotCommandNames(slotA);
-  const [openB, reopenB] = getSlotCommandNames(slotB);
-
-  return new Map([
-    [openA, currentShortcuts.get(openB) || ""],
-    [reopenA, currentShortcuts.get(reopenB) || ""],
-    [openB, currentShortcuts.get(openA) || ""],
-    [reopenB, currentShortcuts.get(reopenA) || ""],
-  ]);
-}
-
-async function withSuppressedCommandChangeEvents(task) {
-  state.suppressCommandChangeEvents += 1;
-
-  try {
-    return await task();
-  } finally {
-    state.suppressCommandChangeEvents = Math.max(
-      0,
-      state.suppressCommandChangeEvents - 1,
-    );
-  }
-}
-
-async function writeShortcutChanges(currentShortcuts, targetShortcuts) {
-  const changedNames = Array.from(targetShortcuts.keys()).filter(
-    (name) =>
-      (currentShortcuts.get(name) || "") !==
-      (targetShortcuts.get(name) || ""),
-  );
-
-  for (const name of changedNames) {
-    if (!currentShortcuts.get(name)) {
-      continue;
-    }
-
-    await browser.commands.update({
-      name,
-      shortcut: "",
-    });
-  }
-
-  for (const name of changedNames) {
-    const shortcut = targetShortcuts.get(name) || "";
-    if (!shortcut) {
-      continue;
-    }
-
-    await browser.commands.update({
-      name,
-      shortcut,
-    });
-  }
-
-  return changedNames;
-}
-
-async function applyShortcutSnapshot(targetShortcuts) {
-  const commandNames = Array.from(targetShortcuts.keys());
-  const currentShortcuts = getCommandShortcutSnapshot(
-    commandNames,
-    await browser.commands.getAll(),
-  );
-  let changedNames = [];
-
-  try {
-    changedNames = await writeShortcutChanges(
-      currentShortcuts,
-      targetShortcuts,
-    );
-    const activeShortcuts = getCommandShortcutSnapshot(
-      commandNames,
-      await browser.commands.getAll(),
-    );
-    const mismatch = changedNames.find(
-      (name) =>
-        (activeShortcuts.get(name) || "") !==
-        (targetShortcuts.get(name) || ""),
-    );
-    if (mismatch) {
-      throw new Error("Firefox did not apply the moved shortcuts cleanly.");
-    }
-  } catch (error) {
-    const activeShortcuts = getCommandShortcutSnapshot(
-      commandNames,
-      await browser.commands.getAll(),
-    );
-    const canRestore = commandNames.every((name) => {
-      const active = activeShortcuts.get(name) || "";
-      return (
-        !active ||
-        active === (currentShortcuts.get(name) || "") ||
-        active === (targetShortcuts.get(name) || "")
-      );
-    });
-    if (canRestore) {
-      await writeShortcutChanges(activeShortcuts, currentShortcuts).catch(
-        () => undefined,
-      );
-    }
-    throw error;
-  }
-
-  return changedNames.length > 0;
-}
-
 function getTransferValidationOptions() {
   return {
     supportedColors: state.colorChoices.map((choice) => choice.color),
@@ -1341,10 +1205,6 @@ async function initializeTransferMetadata() {
       [ConfigTransfer.INSTANCE_KEY]: state.transferInstanceId,
     });
   }
-}
-
-function withContainerStateLock(task) {
-  return navigator.locks.request("privacy-containers-container-state", task);
 }
 
 function syncTransferActionState() {
@@ -1457,76 +1317,6 @@ async function removeContainers(containers) {
     }
   }
   return failed;
-}
-
-async function importShortcutSnapshot(shortcuts) {
-  const target = new Map(Object.entries(shortcuts));
-  if (!target.size) {
-    return { failedNames: [], restoreFailedNames: [] };
-  }
-  return withSuppressedCommandChangeEvents(async () => {
-    const local = getCommandShortcutSnapshot(
-      Array.from(target.keys()),
-      await browser.commands.getAll(),
-    );
-    const changed = Array.from(target.keys()).filter(
-      (name) => !ConfigTransfer.shortcutsMatch(
-        local.get(name),
-        target.get(name),
-        state.transferPlatform,
-      ),
-    );
-    const failed = new Set();
-
-    for (const name of changed) {
-      if (!local.get(name)) {
-        continue;
-      }
-      try {
-        await browser.commands.update({ name, shortcut: "" });
-      } catch (_) {
-        failed.add(name);
-      }
-    }
-    for (const name of changed) {
-      if (failed.has(name) || !target.get(name)) {
-        continue;
-      }
-      try {
-        await browser.commands.update({ name, shortcut: target.get(name) });
-      } catch (_) {
-        failed.add(name);
-      }
-    }
-
-    const active = getCommandShortcutSnapshot(
-      Array.from(target.keys()),
-      await browser.commands.getAll(),
-    );
-    changed.forEach((name) => {
-      if (!ConfigTransfer.shortcutsMatch(
-        active.get(name),
-        target.get(name),
-        state.transferPlatform,
-      )) {
-        failed.add(name);
-      }
-    });
-
-    const restoreFailedNames = [];
-    for (const name of failed) {
-      const shortcut = local.get(name) || "";
-      if (!shortcut || active.get(name) === shortcut) {
-        continue;
-      }
-      try {
-        await browser.commands.update({ name, shortcut });
-      } catch (_) {
-        restoreFailedNames.push(name);
-      }
-    }
-    return { failedNames: Array.from(failed), restoreFailedNames };
-  });
 }
 
 async function finalizeImportedState() {
@@ -1760,7 +1550,7 @@ async function cleanupImportTransaction(transaction) {
   }
 
   const shortcutResult = transaction.shortcuts
-    ? await importShortcutSnapshot(transaction.shortcuts)
+    ? await importShortcutSnapshot(transaction.shortcuts, state.transferPlatform)
     : { failedNames: [], restoreFailedNames: [] };
   await clearImportTransaction();
   return { complete: true, failed: [], shortcutResult };
@@ -1960,7 +1750,7 @@ async function importConfigurationDocument(imported) {
       throw error;
     }
     if (shortcuts) {
-      shortcutResult = await importShortcutSnapshot(shortcuts);
+      shortcutResult = await importShortcutSnapshot(shortcuts, state.transferPlatform);
     }
   }
 
@@ -2113,265 +1903,6 @@ async function importConfigurationFile(file) {
     throw new Error("The selected configuration file is too large.");
   }
   await runConfigurationTransfer(() => importConfiguration(file));
-}
-
-async function createShortcutSwapPlan(slotA, slotB) {
-  const slotASupportsCommands = slotSupportsCommands(slotA);
-  const slotBSupportsCommands = slotSupportsCommands(slotB);
-
-  if (!slotASupportsCommands && !slotBSupportsCommands) {
-    return {
-      message: "Container moved.",
-      originalShortcuts: new Map(),
-      targetShortcuts: new Map(),
-    };
-  }
-
-  if (!slotASupportsCommands || !slotBSupportsCommands) {
-    return {
-      message:
-        `Container moved. Shortcut assignments only follow moves within the first ${Shortcut.SHORTCUT_SLOT_COUNT} positions.`,
-      originalShortcuts: new Map(),
-      targetShortcuts: new Map(),
-    };
-  }
-
-  const commandNames = [...getSlotCommandNames(slotA), ...getSlotCommandNames(slotB)];
-  const currentShortcuts = getCommandShortcutSnapshot(
-    commandNames,
-    await browser.commands.getAll(),
-  );
-  const targetShortcuts = buildSwappedShortcutSnapshot(
-    slotA,
-    slotB,
-    currentShortcuts,
-  );
-  return {
-    message: "Container moved.",
-    originalShortcuts: currentShortcuts,
-    targetShortcuts,
-  };
-}
-
-function containerOrderMatches(containers, expectedOrder) {
-  return (
-    containers.length === expectedOrder.length &&
-    containers.every(
-      (container, index) => container.cookieStoreId === expectedOrder[index],
-    )
-  );
-}
-
-async function shortcutSnapshotMatches(expectedShortcuts) {
-  if (!expectedShortcuts.size) {
-    return true;
-  }
-
-  const current = getCommandShortcutSnapshot(
-    Array.from(expectedShortcuts.keys()),
-    await browser.commands.getAll(),
-  );
-  return shortcutSnapshotsMatch(current, expectedShortcuts);
-}
-
-function shortcutSnapshotsMatch(actual, expected) {
-  return Array.from(expected).every(
-    ([name, shortcut]) => (actual.get(name) || "") === (shortcut || ""),
-  );
-}
-
-async function restoreContainerOrderIfSafe(originalOrder, expectedOrder) {
-  const currentContainers = await browser.contextualIdentities.query({});
-  if (containerOrderMatches(currentContainers, originalOrder)) {
-    return true;
-  }
-  if (!containerOrderMatches(currentContainers, expectedOrder)) {
-    return false;
-  }
-
-  try {
-    await browser.contextualIdentities.move(originalOrder, 0);
-    return containerOrderMatches(
-      await browser.contextualIdentities.query({}),
-      originalOrder,
-    );
-  } catch (_) {
-    return false;
-  }
-}
-
-async function restoreShortcutSnapshotIfSafe(
-  originalShortcuts,
-  targetShortcuts,
-) {
-  if (!originalShortcuts.size) {
-    return true;
-  }
-
-  const commandNames = Array.from(originalShortcuts.keys());
-  const currentShortcuts = getCommandShortcutSnapshot(
-    commandNames,
-    await browser.commands.getAll(),
-  );
-  const safeToRestore = commandNames.every((name) => {
-    const current = currentShortcuts.get(name) || "";
-    return (
-      current === (originalShortcuts.get(name) || "") ||
-      current === (targetShortcuts.get(name) || "")
-    );
-  });
-  if (!safeToRestore) {
-    return false;
-  }
-  if (shortcutSnapshotsMatch(currentShortcuts, originalShortcuts)) {
-    return true;
-  }
-
-  try {
-    await withSuppressedCommandChangeEvents(() =>
-      applyShortcutSnapshot(originalShortcuts),
-    );
-    return shortcutSnapshotMatches(originalShortcuts);
-  } catch (_) {
-    return false;
-  }
-}
-
-async function reorderContainer(cookieStoreId, direction) {
-  return withContainerStateLock(async () => {
-    const liveContainers = await browser.contextualIdentities.query({});
-    const sourceIndex = liveContainers.findIndex(
-      (container) => container.cookieStoreId === cookieStoreId,
-    );
-    const targetIndex = sourceIndex + direction;
-    if (
-      sourceIndex < 0 ||
-      (direction !== -1 && direction !== 1) ||
-      targetIndex < 0 ||
-      targetIndex >= liveContainers.length
-    ) {
-      throw new Error("The container can no longer be moved in that direction.");
-    }
-
-    const originalOrder = liveContainers.map(
-      (container) => container.cookieStoreId,
-    );
-    const expectedOrder = originalOrder.slice();
-    [expectedOrder[sourceIndex], expectedOrder[targetIndex]] = [
-      expectedOrder[targetIndex],
-      expectedOrder[sourceIndex],
-    ];
-    const sourceSlot = sourceIndex + 1;
-    const targetSlot = targetIndex + 1;
-    const movedCookieStoreId =
-      direction < 0
-        ? cookieStoreId
-        : liveContainers[targetIndex].cookieStoreId;
-    const firefoxMoveIndex = direction < 0 ? targetIndex : sourceIndex;
-    const shortcutPlan = await createShortcutSwapPlan(sourceSlot, targetSlot);
-    const result = await applyContainerReorderTransaction({
-      cookieStoreId: movedCookieStoreId,
-      firefoxMoveIndex,
-      originalOrder,
-      expectedOrder,
-      originalShortcuts: shortcutPlan.originalShortcuts,
-      targetShortcuts: shortcutPlan.targetShortcuts,
-    });
-    const warnings = [];
-
-    if (result.mutationAttempted) {
-      let backgroundRefreshed = false;
-      for (let attempt = 0; attempt < 2 && !backgroundRefreshed; attempt += 1) {
-        try {
-          await notifyBackgroundContainersChanged();
-          backgroundRefreshed = true;
-        } catch (_) {
-          // Retry once after Firefox has settled the container order.
-        }
-      }
-      if (!backgroundRefreshed) {
-        warnings.push("Background shortcuts could not be refreshed immediately.");
-      }
-    }
-
-    return {
-      ...result,
-      message: shortcutPlan.message,
-      warnings,
-    };
-  });
-}
-
-async function applyContainerReorderTransaction({
-  cookieStoreId,
-  firefoxMoveIndex,
-  originalOrder,
-  expectedOrder,
-  originalShortcuts,
-  targetShortcuts,
-}) {
-  const [liveContainers, shortcutsUnchanged] = await Promise.all([
-    browser.contextualIdentities.query({}),
-    shortcutSnapshotMatches(originalShortcuts),
-  ]);
-  if (
-    !containerOrderMatches(liveContainers, originalOrder) ||
-    !shortcutsUnchanged
-  ) {
-    return {
-      committed: false,
-      error: new Error(
-        "Firefox containers or shortcuts changed before the move could start.",
-      ),
-      mutationAttempted: false,
-      restored: true,
-    };
-  }
-
-  let mutationAttempted = false;
-  try {
-    mutationAttempted = true;
-    await browser.contextualIdentities.move(cookieStoreId, firefoxMoveIndex);
-    if (targetShortcuts.size) {
-      await withSuppressedCommandChangeEvents(() =>
-        applyShortcutSnapshot(targetShortcuts),
-      );
-    }
-
-    const [appliedContainers, shortcutsApplied] = await Promise.all([
-      browser.contextualIdentities.query({}),
-      shortcutSnapshotMatches(targetShortcuts),
-    ]);
-    if (
-      !containerOrderMatches(appliedContainers, expectedOrder) ||
-      !shortcutsApplied
-    ) {
-      throw new Error("Firefox did not apply the container move cleanly.");
-    }
-
-    return {
-      committed: true,
-      error: null,
-      mutationAttempted,
-      restored: false,
-    };
-  } catch (error) {
-    const shortcutsRestored = await restoreShortcutSnapshotIfSafe(
-      originalShortcuts,
-      targetShortcuts,
-    ).catch(() => false);
-    const containersRestored = await restoreContainerOrderIfSafe(
-      originalOrder,
-      expectedOrder,
-    ).catch(() => false);
-
-    return {
-      committed: false,
-      error,
-      mutationAttempted,
-      restored: containersRestored && shortcutsRestored,
-    };
-  }
 }
 
 async function cancelPendingIdentitySave(cookieStoreId) {
@@ -3868,11 +3399,7 @@ function bindEvents() {
     receiveRemoteBundle(nextBundle);
   });
 
-  browser.commands.onChanged.addListener(() => {
-    if (state.suppressCommandChangeEvents > 0) {
-      return;
-    }
-
+  onShortcutChange(() => {
     refreshCommands()
       .then(() => {
         syncVisibleShortcutFields();
@@ -3950,18 +3477,14 @@ async function main() {
 }
 
 export {
-  applyContainerReorderTransaction,
   applySameProfileContainers,
   buildTabSummaries,
   cleanupImportTransaction,
   getInternalShortcutConflictIssue,
-  importShortcutSnapshot,
   main,
   recoverImportTransaction,
-  reorderContainer,
   rollbackImportTransaction,
   shouldShowExternalContainerGuessWarning,
-  withContainerStateLock,
 };
 
 if (typeof document !== "undefined") {

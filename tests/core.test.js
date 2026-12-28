@@ -7,6 +7,12 @@ import { buildRequestContext, ensureRequestTarget } from "../domain/hosts.js";
 import * as Shortcut from "../domain/shortcuts.js";
 import { clone } from "../domain/values.js";
 import ConfigTransfer from "../options/config-transfer.js";
+import {
+  applyContainerReorderTransaction,
+  reorderContainer,
+  withContainerStateLock,
+} from "../options/container-order.js";
+import { importShortcutSnapshot } from "../options/shortcut-assignments.js";
 import * as OptionsApp from "../options/app.js";
 import { createShortcutManager } from "../background/shortcuts.js";
 import { createTabIndex } from "../background/tab-index.js";
@@ -988,7 +994,6 @@ test("updates same-profile containers in place and can roll them back", async ()
 });
 
 test("commits container order and shortcut changes as one transaction", async () => {
-  const { applyContainerReorderTransaction } = loadOptionsAppTestModule();
   const mock = createContainerReorderMock();
 
   const result = await withMockBrowser(mock, () =>
@@ -1008,7 +1013,6 @@ test("commits container order and shortcut changes as one transaction", async ()
 });
 
 test("serializes container reorders and plans each move from current Firefox state", async () => {
-  const { reorderContainer } = loadOptionsAppTestModule();
   const locks = createSerializedLocksMock();
   const containers = [
     { cookieStoreId: "container-1" },
@@ -1070,7 +1074,6 @@ test("serializes container reorders and plans each move from current Firefox sta
 });
 
 test("releases the container state lock after a failed mutation", async () => {
-  const { withContainerStateLock } = loadOptionsAppTestModule();
   const locks = createSerializedLocksMock();
 
   await withMockNavigator({ locks }, async () => {
@@ -1090,7 +1093,6 @@ test("releases the container state lock after a failed mutation", async () => {
 });
 
 test("does not reorder after concurrent container or shortcut changes", async () => {
-  const { applyContainerReorderTransaction } = loadOptionsAppTestModule();
   const mock = createContainerReorderMock();
   mock.shortcuts.set("command-1", "Alt+3");
 
@@ -1107,8 +1109,26 @@ test("does not reorder after concurrent container or shortcut changes", async ()
   assert.strictEqual(mock.shortcuts.get("command-1"), "Alt+3");
 });
 
+test("a shortcut changed while Firefox moves a container is never overwritten", async () => {
+  const mock = createContainerReorderMock();
+  const move = mock.contextualIdentities.move;
+  const updates = [];
+  mock.contextualIdentities.move = async (ids, index) => {
+    await move(ids, index);
+    if (!Array.isArray(ids)) mock.shortcuts.set("command-2", "Alt+9");
+  };
+  mock.commands.update = async (update) => { updates.push(update); };
+  const result = await withMockBrowser(mock, () =>
+    applyContainerReorderTransaction(createContainerReorderTransactionOptions()),
+  );
+  assert.equal(result.committed, false);
+  assert.equal(result.restored, false);
+  assert.deepEqual(updates, []);
+  assert.equal(mock.shortcuts.get("command-2"), "Alt+9");
+  assert.deepEqual(mock.containers.map((item) => item.cookieStoreId), ["container-1", "container-2"]);
+});
+
 test("keeps the original state when the container move fails", async () => {
-  const { applyContainerReorderTransaction } = loadOptionsAppTestModule();
   const mock = createContainerReorderMock({ failInitialMove: true });
 
   const result = await withMockBrowser(mock, () =>
@@ -1128,7 +1148,6 @@ test("keeps the original state when the container move fails", async () => {
 });
 
 test("restores container order and shortcuts after a failed reorder", async () => {
-  const { applyContainerReorderTransaction } = loadOptionsAppTestModule();
   const mock = createContainerReorderMock({ failShortcut: true });
 
   const result = await withMockBrowser(mock, () =>
@@ -1148,7 +1167,6 @@ test("restores container order and shortcuts after a failed reorder", async () =
 });
 
 test("reports an incomplete container reorder restoration", async () => {
-  const { applyContainerReorderTransaction } = loadOptionsAppTestModule();
   const mock = createContainerReorderMock({
     failShortcut: true,
     failOrderRestore: true,
@@ -1167,7 +1185,6 @@ test("reports an incomplete container reorder restoration", async () => {
 });
 
 test("does not overwrite unknown container or shortcut changes during rollback", async () => {
-  const { applyContainerReorderTransaction } = loadOptionsAppTestModule();
   const mock = createContainerReorderMock({
     failShortcut: true,
     injectExternalChanges: true,
@@ -1191,7 +1208,6 @@ test("does not overwrite unknown container or shortcut changes during rollback",
 });
 
 test("imports shortcuts independently and restores only rejected assignments", async () => {
-  const { importShortcutSnapshot } = loadOptionsAppTestModule();
   const shortcuts = new Map([
     ["command-a", "Alt+A"],
     ["command-b", "Alt+B"],
@@ -1222,6 +1238,26 @@ test("imports shortcuts independently and restores only rejected assignments", a
     ["command-a", "Ctrl+A"],
     ["command-b", "Alt+B"],
   ]));
+});
+
+test("an import preserves shortcut changes made elsewhere and accepts macOS aliases", async () => {
+  const shortcuts = new Map([["a", "Command+A"], ["b", "Alt+B"]]);
+  const updates = [];
+  const commands = {
+    async getAll() {
+      return Array.from(shortcuts, ([name, shortcut]) => ({ name, shortcut }));
+    },
+    async update({ name, shortcut }) {
+      updates.push([name, shortcut]);
+      shortcuts.set(name, shortcut ? "Alt+9" : "");
+    },
+  };
+  const result = await withMockBrowser({ commands }, () =>
+    importShortcutSnapshot({ a: "Ctrl+A", b: "Ctrl+B" }, "mac"),
+  );
+  assert.deepEqual(updates, [["b", ""], ["b", "Ctrl+B"]]);
+  assert.equal(shortcuts.get("b"), "Alt+9");
+  assert.deepEqual(result, { failedNames: ["b"], restoreFailedNames: ["b"] });
 });
 
 test("rolls back containers left by an interrupted pre-commit import", async () => {

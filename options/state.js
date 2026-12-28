@@ -20,7 +20,6 @@ export function createOptionsState() {
     draftVersion: 0,
     dirty: false,
     suppressSaveStatus: false,
-    suppressCommandChangeEvents: 0,
     containerReorderInFlight: false,
     transferBusy: false,
     transferInstanceId: "",

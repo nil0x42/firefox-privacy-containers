@@ -1,5 +1,7 @@
 import { CONFIG_KEY, createDefaultConfig } from "../../domain/config.js";
 import { getConfigBundle, saveConfigBundle } from "../../options/config-client.js";
+import { getOpenContainerSlotCommandName } from "../../domain/shortcuts.js";
+import { reorderContainer } from "../../options/container-order.js";
 import { cookieEntry } from "../../domain/cookies.js";
 import { getCookies } from "../../utils/cookies.js";
 import { deleteEntries } from "../../utils/site-data.js";
@@ -255,6 +257,25 @@ try {
     equal(cards().at(-2).id, added.id, "moved card");
     const saved = await getConfigBundle();
     equal(saved.config.proxies.at(-2).title, title.value, "saved order");
+  });
+
+  await test("moving a container keeps its Firefox shortcut assigned", async () => {
+    const containers = await browser.contextualIdentities.query({});
+    const index = containers.findIndex(({ cookieStoreId }) => cookieStoreId === admin.cookieStoreId);
+    const before = getOpenContainerSlotCommandName(index + 1);
+    const after = getOpenContainerSlotCommandName(index + 2);
+    const shortcut = async (command) =>
+      (await browser.commands.getAll()).find(({ name }) => name === command)?.shortcut || "";
+    await browser.commands.update({ name: before, shortcut: "Ctrl+Alt+F8" });
+    const original = await shortcut(before);
+    equal(Boolean(original), true, "shortcut assigned");
+    const moved = await reorderContainer(admin.cookieStoreId, 1);
+    equal(moved.committed, true, moved.error?.message || "move committed");
+    equal(moved.warnings.length, 0, "background refreshed");
+    const live = await browser.contextualIdentities.query({});
+    equal(live[index + 1].cookieStoreId, admin.cookieStoreId, "new position");
+    equal(await shortcut(after), original, "shortcut follows the container");
+    equal(await shortcut(before), "", "previous slot cleared");
   });
 
   const info = await browser.runtime.getBrowserInfo();
