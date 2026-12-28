@@ -51,7 +51,6 @@
   --radius-panel: 20px;
   --elevation-card: 0 16px 34px rgb(31 41 51 / 8%);
   --sticky-header-offset: 0px;
-  --status-shell-top: 0px;
   --tab-button-width: 10.9rem;
 }
 
@@ -2236,7 +2235,7 @@ button.firefox-pref-copy-button {
 
 .status-layer {
   position: fixed;
-  top: var(--status-shell-top);
+  top: var(--sticky-header-offset);
   right: 1.2rem;
   z-index: 29;
   width: min(32rem, calc(100vw - 2.4rem));

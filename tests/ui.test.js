@@ -188,7 +188,7 @@ test("wires compact configuration transfer controls without duplicating UI pages
   assert.ok(html.includes('id="config-transfer-actions"'));
   assert.ok(html.includes('id="config-import-input"'));
   assert.ok(html.includes('id="decision-dialog"'));
-  assert.ok(html.indexOf('src="config-transfer.js"') < html.indexOf('src="app.js"'));
+  assert.deepStrictEqual([...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map((match) => match[1]), ["app.js"]);
 });
 
 test("keeps options color literals centralized in the root palette", () => {
@@ -806,30 +806,6 @@ test("shows the external-link preference warning only for applicable Host Rules"
       ),
       false,
     );
-  } finally {
-  }
-});
-
-test("maps the active tab to the header create action label", () => {
-  const { getHeaderPrimaryActionDescriptor } = OptionsApp;
-
-  try {
-    assert.deepStrictEqual(getHeaderPrimaryActionDescriptor("containers"), {
-      tabId: "containers",
-      label: "Create new container",
-    });
-    assert.deepStrictEqual(getHeaderPrimaryActionDescriptor("proxies"), {
-      tabId: "proxies",
-      label: "Create new proxy",
-    });
-    assert.deepStrictEqual(getHeaderPrimaryActionDescriptor("host-rules"), {
-      tabId: "host-rules",
-      label: "Create new host rule",
-    });
-    assert.deepStrictEqual(getHeaderPrimaryActionDescriptor("site-data"), {
-      tabId: "site-data",
-      label: "New entry",
-    });
   } finally {
   }
 });

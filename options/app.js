@@ -92,7 +92,6 @@ let siteData = null;
 
 let navigationHighlightTimer = 0;
 let pendingNavigationHighlight = null;
-let stickyHeaderMeasureFrame = 0;
 const CARD_TITLE_MIN_WIDTH = 112;
 
 function getOptionsAppRoot() {
@@ -170,10 +169,6 @@ function restorePendingFieldFocus() {
   return target;
 }
 
-function formatActiveCountLabel(count) {
-  return `${count} active`;
-}
-
 function buildTabSummaries(config, containers) {
   function countCards(cards, getStatus) {
     const counts = { activeCount: 0, draftCount: 0 };
@@ -195,13 +190,9 @@ function buildTabSummaries(config, containers) {
     const counts = countsByTabId[tab.id];
     return {
       ...tab, ...counts,
-      activeLabel: counts ? formatActiveCountLabel(counts.activeCount) : "Cookies & storage",
+      activeLabel: counts ? `${counts.activeCount} active` : "Cookies & storage",
     };
   });
-}
-
-function getTabSummaries() {
-  return buildTabSummaries(state.config, state.containers);
 }
 
 function shouldShowExternalContainerGuessWarning(config, containers) {
@@ -233,43 +224,13 @@ function shouldShowExternalContainerGuessWarning(config, containers) {
   });
 }
 
-function getStickyHeaderElement() {
-  return document.getElementById("sticky-header");
-}
-
 function syncStickyHeaderMetrics() {
-  stickyHeaderMeasureFrame = 0;
-  const header = getStickyHeaderElement();
-  const headerRect = header && window.getComputedStyle(header).position !== "static"
-    ? header.getBoundingClientRect() : null;
-  const headerOffset = headerRect
-    ? Math.ceil(
-        headerRect.height +
-          (parseFloat(window.getComputedStyle(header).top || "0") || 0) +
-          STICKY_HEADER_SCROLL_GAP,
-      )
-    : STICKY_HEADER_SCROLL_GAP;
-  const statusTop = headerRect
-    ? Math.ceil(headerRect.bottom + STICKY_HEADER_SCROLL_GAP)
-    : STICKY_HEADER_SCROLL_GAP;
+  const header = document.getElementById("sticky-header");
+  const height = window.getComputedStyle(header).position === "static"
+    ? 0 : header.getBoundingClientRect().height;
   document.documentElement.style.setProperty(
-    "--sticky-header-offset",
-    `${headerOffset}px`,
+    "--sticky-header-offset", `${Math.ceil(height) + STICKY_HEADER_SCROLL_GAP}px`,
   );
-  document.documentElement.style.setProperty(
-    "--status-shell-top",
-    `${statusTop}px`,
-  );
-}
-
-function scheduleStickyHeaderMetrics() {
-  if (stickyHeaderMeasureFrame) {
-    return;
-  }
-
-  stickyHeaderMeasureFrame = window.requestAnimationFrame(() => {
-    syncStickyHeaderMetrics();
-  });
 }
 
 function nextAnimationFrame() {
@@ -283,7 +244,7 @@ function revealElementBelowStickyHeader(target, behavior = "smooth") {
     return false;
   }
 
-  const header = getStickyHeaderElement();
+  const header = document.getElementById("sticky-header");
   const stickyBottom = header
     ? header.getBoundingClientRect().bottom
     : 0;
@@ -421,7 +382,7 @@ function keepElementClearOfStickyHeader(target) {
     return;
   }
 
-  const header = getStickyHeaderElement();
+  const header = document.getElementById("sticky-header");
   if (!header) {
     return;
   }
@@ -507,7 +468,6 @@ function syncStatusShell() {
   refreshButton.hidden = !hasAction;
   refreshButton.disabled = state.saveInFlight;
   dismissButton.hidden = !hasMessage;
-  scheduleStickyHeaderMetrics();
 }
 
 function setConfigReloadBlockedStatus() {
@@ -556,34 +516,14 @@ function createIconButton(title, svgMarkup, handler, className) {
   return button;
 }
 
-function createCardHeaderMain(className) {
-  const main = document.createElement("div");
-  main.className = className ? `card-header-main ${className}` : "card-header-main";
-  return main;
-}
-
-function createCardHeaderTitleRow() {
-  const row = document.createElement("div");
-  row.className = "card-header-title-row";
-  return row;
-}
-
-function createCardHeaderActions() {
-  const actions = document.createElement("div");
-  actions.className = "card-header-actions";
-  return actions;
-}
-
 function createCardTopInfo(options) {
-  const info = document.createElement("div");
-  info.className = "card-top-info";
+  const info = element("div", "card-top-info");
 
   if (options && options.tone) {
     info.classList.add(`is-${options.tone}`);
   }
 
-  const message = document.createElement("p");
-  message.className = "card-top-info-message";
+  const message = element("p", "card-top-info-message");
 
   if (options && options.wrap === false) {
     message.classList.add("is-nowrap");
@@ -640,48 +580,25 @@ function syncCardTitleInputWidth(input, fallbackText) {
 
 function createPasswordField(value, placeholder) {
   const input = createInput(value, placeholder, "password");
-  const toggle = document.createElement("button");
-  toggle.type = "button";
-  toggle.className = "password-toggle-button";
-  toggle.setAttribute("aria-label", "Show password");
-  toggle.title = "Show password";
-  setIcon(toggle, EYE_OPEN_ICON_SVG);
+  const toggle = actionButton("", () => {
+    setVisible(input.type === "password");
+  }, "password-toggle-button");
+  const root = element("div", "password-input-wrap");
+  root.append(input, toggle);
 
-  const sync = () => {
-    const isVisible = input.type === "text";
-    setIcon(toggle, isVisible ? EYE_CLOSED_ICON_SVG : EYE_OPEN_ICON_SVG);
-    toggle.setAttribute("aria-label", isVisible ? "Hide password" : "Show password");
-    toggle.title = isVisible ? "Hide password" : "Show password";
-  };
-
-  toggle.onclick = () => {
-    if (toggle.disabled) {
-      return;
-    }
-
-    input.type = input.type === "password" ? "text" : "password";
-    sync();
-  };
-
-  const wrapper = document.createElement("div");
-  wrapper.className = "password-input-wrap";
-  wrapper.appendChild(input);
-  wrapper.appendChild(toggle);
-  sync();
+  function setVisible(visible) {
+    input.type = visible ? "text" : "password";
+    setIcon(toggle, visible ? EYE_CLOSED_ICON_SVG : EYE_OPEN_ICON_SVG);
+    toggle.title = visible ? "Hide password" : "Show password";
+    toggle.setAttribute("aria-label", toggle.title);
+  }
 
   return {
     input,
-    root: wrapper,
-    resetVisibility: () => {
-      input.type = "password";
-      sync();
-    },
-    setDisabled: (disabled) => {
-      toggle.disabled = disabled;
-      if (disabled) {
-        input.type = "password";
-      }
-      sync();
+    root,
+    setDisabled(disabled) {
+      input.disabled = toggle.disabled = disabled;
+      setVisible(false);
     },
   };
 }
@@ -691,29 +608,17 @@ function createNote(text, className) {
 }
 
 function createEmptyState(title, description) {
-  const state = document.createElement("section");
-  state.className = "empty-state";
-
-  const heading = document.createElement("h2");
-  heading.textContent = title;
-
-  const copy = document.createElement("p");
-  copy.textContent = description;
-
-  state.append(heading, copy);
-  return state;
+  const panel = element("section", "empty-state");
+  panel.append(element("h2", "", title), element("p", "", description));
+  return panel;
 }
 
 function createCardKindBadge(label) {
-  const badge = document.createElement("span");
-  badge.className = "identity-badge card-kind-badge";
-  badge.textContent = label;
-  return badge;
+  return element("span", "identity-badge card-kind-badge", label);
 }
 
 function createStatusBadge(label, tone) {
-  const badge = document.createElement("span");
-  badge.className = "identity-badge";
+  const badge = element("span", "identity-badge");
   if (tone === "draft") {
     badge.classList.add("draft-status-badge");
   } else if (tone === "invalid") {
@@ -866,8 +771,7 @@ function createContainerIntegrityAlert(title, subtitle, items) {
   const panel = createPanel(title, subtitle);
   panel.classList.add("integrity-alert-panel");
 
-  const list = document.createElement("div");
-  list.className = "integrity-alert-list";
+  const list = element("div", "integrity-alert-list");
 
   items.forEach((item) => {
     list.appendChild(createNote(item, "integrity-alert-item"));
@@ -897,16 +801,14 @@ function createFirefoxExternalLinkWarning() {
   panel.id = "firefox-external-link-warning";
   panel.classList.add("integrity-alert-panel");
 
-  const content = document.createElement("div");
-  content.className = "integrity-alert-list";
+  const content = element("div", "integrity-alert-list");
 
   const explanation = createNote(
     "Firefox has its own container-guessing behavior for links opened from another application. This is a Firefox choice: you can keep its automatic session reuse or prefer predictable Host Rule selection.",
     "integrity-alert-item",
   );
 
-  const instructions = document.createElement("p");
-  instructions.className = "integrity-alert-item";
+  const instructions = element("p", "integrity-alert-item");
   instructions.append(
     "For predictable Host Rules, open ",
   );
@@ -935,8 +837,7 @@ function createFirefoxExternalLinkWarning() {
   };
   instructions.append(preferenceButton, ", then choose the behavior you want:");
 
-  const trueBehavior = document.createElement("p");
-  trueBehavior.className = "integrity-alert-item";
+  const trueBehavior = element("p", "integrity-alert-item");
   const trueValue = document.createElement("code");
   trueValue.textContent = "true";
   trueBehavior.append(
@@ -945,8 +846,7 @@ function createFirefoxExternalLinkWarning() {
     "External links start in Firefox Default. Privacy Containers can then show its blocked page and let you choose among the allowed containers.",
   );
 
-  const falseBehavior = document.createElement("p");
-  falseBehavior.className = "integrity-alert-item";
+  const falseBehavior = element("p", "integrity-alert-item");
   const falseValue = document.createElement("code");
   falseValue.textContent = "false";
   falseBehavior.append(
@@ -998,8 +898,7 @@ function createContainerReferenceTag({
   }
 
   if (iconUrl || icon) {
-    const badge = document.createElement("span");
-    badge.className = "host-rule-tag-icon host-rule-tag-glyph";
+    const badge = element("span", "host-rule-tag-icon host-rule-tag-glyph");
     paintIdentity(badge, { icon, iconUrl, color, isDefault: cookieStoreId === Container.FIREFOX_DEFAULT_CONTAINER }, state);
     if (color) tag.style.setProperty("--tag-accent", badge.style.color);
     content.appendChild(badge);
@@ -1009,15 +908,11 @@ function createContainerReferenceTag({
     tag.title = `Firefox container ID: ${technicalLabel}`;
   }
 
-  const text = document.createElement("span");
-  text.className = "host-rule-tag-text";
-  text.textContent = name;
+  const text = element("span", "host-rule-tag-text", name);
   content.appendChild(text);
 
   if (ambiguous && technicalLabel) {
-    const chip = document.createElement("span");
-    chip.className = "host-rule-tag-flag";
-    chip.textContent = `ID: ${technicalLabel}`;
+    const chip = element("span", "host-rule-tag-flag", `ID: ${technicalLabel}`);
     content.appendChild(chip);
   }
 
@@ -1045,24 +940,19 @@ function createCompactInlineField(labelText, control, helpText) {
 }
 
 function createProxyDualRow(leftField, rightField) {
-  const row = document.createElement("div");
-  row.className = "proxy-dual-row";
+  const row = element("div", "proxy-dual-row");
   row.appendChild(leftField);
   row.appendChild(rightField);
   return row;
 }
 
 function createProxyBypassBlock(checkbox, textarea, helpText) {
-  const block = document.createElement("div");
-  block.className = "textarea-field proxy-bypass-block";
+  const block = element("div", "textarea-field proxy-bypass-block");
 
-  const header = document.createElement("label");
-  header.className = "proxy-bypass-header";
+  const header = element("label", "proxy-bypass-header");
   header.appendChild(checkbox);
 
-  const title = document.createElement("span");
-  title.className = "proxy-bypass-title";
-  title.textContent = "Bypass custom host list";
+  const title = element("span", "proxy-bypass-title", "Bypass custom host list");
   header.appendChild(title);
 
   if (helpText) {
@@ -1096,19 +986,14 @@ function createContainerHeadersBlock({
   showPwnFoxToggle,
   getPwnFoxColorLabel,
 }) {
-  const block = document.createElement("div");
-  block.className = "textarea-field container-headers-block";
+  const block = element("div", "textarea-field container-headers-block");
 
-  const header = document.createElement("div");
-  header.className = "container-headers-block-header";
+  const header = element("div", "container-headers-block-header");
   block.appendChild(header);
 
-  const heading = document.createElement("div");
-  heading.className = "container-headers-block-heading";
+  const heading = element("div", "container-headers-block-heading");
 
-  const headingTitle = document.createElement("span");
-  headingTitle.className = "container-headers-block-title";
-  headingTitle.textContent = titleText || "Custom headers";
+  const headingTitle = element("span", "container-headers-block-title", titleText || "Custom headers");
   heading.appendChild(headingTitle);
 
   if (headersHelpText) {
@@ -1121,12 +1006,9 @@ function createContainerHeadersBlock({
   let pwnFoxValue = null;
 
   if (showPwnFoxToggle && pwnFoxCheckbox) {
-    const pwnFoxCopy = document.createElement("span");
-    pwnFoxCopy.className = "container-headers-pwnfox-copy";
+    const pwnFoxCopy = element("span", "container-headers-pwnfox-copy");
 
-    const pwnFoxLabel = document.createElement("span");
-    pwnFoxLabel.className = "container-headers-pwnfox-label";
-    pwnFoxLabel.textContent = "Send X-PwnFox-Color:";
+    const pwnFoxLabel = element("span", "container-headers-pwnfox-label", "Send X-PwnFox-Color:");
     pwnFoxCopy.appendChild(pwnFoxLabel);
 
     pwnFoxValue = document.createElement("span");
@@ -1181,9 +1063,7 @@ function createToggleControl(checkbox, { className, content = [], helpText } = {
 }
 
 function createToggleOption(labelText, checkbox, helpText) {
-  const copy = document.createElement("span");
-  copy.className = "toggle-option-copy";
-  copy.textContent = labelText;
+  const copy = element("span", "toggle-option-copy", labelText);
 
   return createToggleControl(checkbox, {
     className: "toggle-option",
@@ -1338,8 +1218,7 @@ async function createContainerAndFocus() {
     );
   }
 
-  renderShell();
-  await renderActiveTabContent();
+  await render();
   setStatus("Container created.", false);
 }
 
@@ -1950,8 +1829,7 @@ async function finalizeImportedState() {
   }
   try {
     await refreshState();
-    renderShell();
-    await renderActiveTabContent();
+    await render();
   } catch (_) {
     warnings.push("The options view could not refresh; reload this page");
   }
@@ -2896,8 +2774,7 @@ async function reloadPersistedState() {
   discardPendingIdentitySaves();
   discardPendingConfigDraft();
   await refreshState();
-  renderShell();
-  await renderActiveTabContent();
+  await render();
   setStatus("Latest configuration loaded.", false);
   return true;
 }
@@ -2936,45 +2813,12 @@ async function updateCommandShortcut(commandName, shortcut, message) {
   return activeShortcut;
 }
 
-function getHeaderPrimaryActionDescriptor(activeTab = state.activeTab) {
-  switch (activeTab) {
-    case "site-data":
-      return { tabId: activeTab, label: "New entry" };
-    case "proxies":
-      return {
-        tabId: "proxies",
-        label: "Create new proxy",
-      };
-    case "host-rules":
-      return {
-        tabId: "host-rules",
-        label: "Create new host rule",
-      };
-    case "containers":
-    default:
-      return {
-        tabId: "containers",
-        label: "Create new container",
-      };
-  }
-}
-
-async function runHeaderPrimaryAction(activeTab) {
-  switch (activeTab) {
-    case "site-data":
-      siteData?.create();
-      return;
-    case "proxies":
-      await createProxyAndFocus();
-      return;
-    case "host-rules":
-      await createHostRuleAndFocus();
-      return;
-    case "containers":
-    default:
-      await createContainerAndFocus();
-  }
-}
+const HEADER_ACTIONS = {
+  containers: { label: "Create new container", run: createContainerAndFocus },
+  proxies: { label: "Create new proxy", run: createProxyAndFocus },
+  "host-rules": { label: "Create new host rule", run: createHostRuleAndFocus },
+  "site-data": { label: "New entry", run: () => siteData?.create() },
+};
 
 function renderHeaderTools() {
   const actions = document.getElementById("config-transfer-actions");
@@ -3009,123 +2853,64 @@ function renderHeaderTools() {
 }
 
 function renderHeaderPrimaryAction() {
-  const slot = document.getElementById("header-primary-action-slot");
-  if (!slot) {
-    return;
-  }
-
-  const descriptor = getHeaderPrimaryActionDescriptor();
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "header-primary-action";
-  button.setAttribute("aria-label", descriptor.label);
-  const icon = document.createElement("span");
-  icon.className = "header-primary-action-icon";
+  const { label, run } = HEADER_ACTIONS[state.activeTab];
+  const button = createButton("", () => run(), "header-primary-action");
+  button.setAttribute("aria-label", label);
+  const icon = element("span", "header-primary-action-icon");
   icon.setAttribute("aria-hidden", "true");
   setIcon(icon, ADD_ICON_SVG);
-  button.appendChild(icon);
-  const copy = document.createElement("span");
-  copy.className = "header-primary-action-copy";
-  const caption = document.createElement("span");
-  caption.className = "header-primary-action-caption";
-  caption.textContent = "Active tab action";
-  const label = document.createElement("span");
-  label.className = "header-primary-action-label";
-  label.textContent = descriptor.label;
-  copy.append(caption, label);
-  button.appendChild(copy);
-  button.onclick = async () => {
-    clearStatus();
-
-    try {
-      await runHeaderPrimaryAction(descriptor.tabId);
-    } catch (error) {
-      setStatus(error.message, true);
-    }
-  };
-
-  slot.textContent = "";
-  slot.appendChild(button);
+  const copy = element("span", "header-primary-action-copy");
+  copy.append(
+    element("span", "header-primary-action-caption", "Active tab action"),
+    element("span", "header-primary-action-label", label),
+  );
+  button.append(icon, copy);
+  document.getElementById("header-primary-action-slot").replaceChildren(button);
 }
 
 function renderTabNav() {
   const nav = document.getElementById("tab-nav");
-  nav.textContent = "";
+  nav.replaceChildren(...buildTabSummaries(state.config, state.containers).map((item) => {
+    const active = state.activeTab === item.id;
+    const button = createButton("", () => {
+      if (active) return;
+      setOptionsLocation(item.id, "", "replaceState");
+      return navigateToOptionsTarget({ tabId: item.id, targetId: "" });
+    }, active ? "tab-button active" : "tab-button");
+    if (active) button.setAttribute("aria-current", "page");
 
-  getTabSummaries().forEach((item) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className =
-      state.activeTab === item.id ? "tab-button active" : "tab-button";
-    if (state.activeTab === item.id) button.setAttribute("aria-current", "page");
-    button.setAttribute(
-      "aria-label",
-      item.draftCount
-        ? `${item.title}, ${item.activeLabel}, ${item.draftCount} draft${item.draftCount === 1 ? "" : "s"}`
-        : `${item.title}, ${item.activeLabel}`,
-    );
-
-    const copy = document.createElement("span");
-    copy.className = "tab-button-copy";
-
-    const title = document.createElement("span");
-    title.className = "tab-button-title";
-    title.textContent = item.title;
-    copy.appendChild(title);
-
-    const meta = document.createElement("span");
-    meta.className = "tab-button-meta";
-    meta.appendChild(document.createTextNode(item.activeLabel));
-
-    if (item.draftCount > 0) {
-      const draftMeta = document.createElement("span");
-      draftMeta.className = "tab-button-drafts";
-      draftMeta.textContent = `(+${item.draftCount} draft${item.draftCount === 1 ? "" : "s"})`;
-      meta.appendChild(draftMeta);
-    }
-
-    copy.appendChild(meta);
-    button.appendChild(copy);
-    button.onclick = async () => {
-      try {
-        setOptionsLocation(item.id, "", "replaceState");
-        await navigateToOptionsTarget({ tabId: item.id, targetId: "" });
-      } catch (error) {
-        setStatus(error.message, true);
-      }
-    };
-    nav.appendChild(button);
-  });
+    const drafts = item.draftCount ? `${item.draftCount} draft${item.draftCount === 1 ? "" : "s"}` : "";
+    button.setAttribute("aria-label", [item.title, item.activeLabel, drafts].filter(Boolean).join(", "));
+    const copy = element("span", "tab-button-copy");
+    const meta = element("span", "tab-button-meta", item.activeLabel);
+    if (drafts) meta.append(element("span", "tab-button-drafts", `(+${drafts})`));
+    copy.append(element("span", "tab-button-title", item.title), meta);
+    button.append(copy);
+    return button;
+  }));
 
   renderHeaderPrimaryAction();
   renderHeaderTools();
-  scheduleStickyHeaderMetrics();
 }
 
 function createShortcutEntry(label, commandName, helpText) {
-  const row = document.createElement("div");
-  row.className = "shortcut-entry";
+  const row = element("div", "shortcut-entry");
   row.dataset.commandName = commandName;
 
-  const title = document.createElement("div");
-  title.className = "shortcut-entry-label";
+  const title = element("div", "shortcut-entry-label");
 
-  const icon = document.createElement("span");
-  icon.className = "shortcut-entry-icon";
+  const icon = element("span", "shortcut-entry-icon");
   setIcon(icon, KEYBOARD_ICON_SVG);
   title.appendChild(icon);
 
-  const text = document.createElement("span");
-  text.className = "shortcut-entry-text";
-  text.textContent = label;
+  const text = element("span", "shortcut-entry-text", label);
   title.appendChild(text);
 
   if (helpText) {
     title.appendChild(createHelp(helpText));
   }
 
-  const inputWrap = document.createElement("div");
-  inputWrap.className = "shortcut-input-wrap";
+  const inputWrap = element("div", "shortcut-input-wrap");
 
   const input = createInput("", "Press shortcut");
   input.className = "shortcut-capture compact-shortcut-input";
@@ -3195,14 +2980,6 @@ function syncVisibleShortcutFields(root) {
 
     syncShortcutCaptureField(input, clearButton, getCommandShortcut(commandName));
   });
-}
-
-function createIntrinsicStackGroup(className) {
-  const group = document.createElement("div");
-  group.className = className
-    ? `intrinsic-stack-group ${className}`
-    : "intrinsic-stack-group";
-  return group;
 }
 
 function captureReorderScrollAnchor(collection, card, itemId, event) {
@@ -3431,8 +3208,7 @@ function renderGlobalOptions(root) {
     showPwnFoxToggle: false,
   });
 
-  const layout = document.createElement("div");
-  layout.className = "config-grid global-options-grid";
+  const layout = element("div", "config-grid global-options-grid");
 
   const shortcutColumns = [
     [
@@ -3475,9 +3251,8 @@ function renderGlobalOptions(root) {
   ];
 
   shortcutColumns.forEach((entries) => {
-    const column = document.createElement("div");
-    column.className = "config-column global-options-column global-options-shortcuts-column";
-    const shortcutGroup = createIntrinsicStackGroup("shortcut-list");
+    const column = element("div", "config-column global-options-column global-options-shortcuts-column");
+    const shortcutGroup = element("div", "intrinsic-stack-group shortcut-list");
     entries.forEach((entry) => {
       shortcutGroup.appendChild(
         createShortcutEntry(entry.label, entry.commandName, entry.helpText),
@@ -3490,8 +3265,7 @@ function renderGlobalOptions(root) {
   const headersColumn = document.createElement("div");
   headersColumn.className =
     "config-column config-side global-options-column global-options-headers-column";
-  const sidePanel = document.createElement("div");
-  sidePanel.className = "container-side-panel global-options-side-panel";
+  const sidePanel = element("div", "container-side-panel global-options-side-panel");
   sidePanel.appendChild(headersBlock.root);
   headersColumn.appendChild(sidePanel);
   layout.appendChild(headersColumn);
@@ -3610,20 +3384,18 @@ function createContainerCard(
     slotEntry.cookieStoreId,
   );
   const isAmbiguous = ambiguousContainerIds.has(slotEntry.cookieStoreId);
-  const card = document.createElement("article");
-  card.className = "editor-card container-card";
+  const card = element("article", "editor-card container-card");
   card.dataset.cookieStoreId = slotEntry.cookieStoreId;
 
-  const header = document.createElement("div");
-  header.className = "card-top";
+  const header = element("div", "card-top");
 
-  const main = createCardHeaderMain("card-header-main-fill");
+  const main = element("div", "card-header-main card-header-main-fill");
   main.append(createAppearance(slotEntry, state, () => {
     headersBlock.sync();
     saveIdentity(0);
   }));
 
-  const titleRow = createCardHeaderTitleRow();
+  const titleRow = element("div", "card-header-title-row");
   const nameInput = createCardTitleInput(slotEntry.name, "Container name", {
     focusId: isDefault ? "" : `container-name:${slotEntry.cookieStoreId}`,
     autoWidthMin: CARD_TITLE_MIN_WIDTH,
@@ -3634,19 +3406,15 @@ function createContainerCard(
   main.appendChild(titleRow);
   header.appendChild(main);
 
-  const headerActions = createCardHeaderActions();
+  const headerActions = element("div", "card-header-actions");
 
   if (isDefault) {
-    const badge = document.createElement("span");
-    badge.className = "identity-badge";
-    badge.textContent = "Default container";
+    const badge = element("span", "identity-badge", "Default container");
     headerActions.appendChild(badge);
   }
 
   if (isAmbiguous) {
-    const badge = document.createElement("span");
-    badge.className = "identity-badge duplicate-name-badge";
-    badge.textContent = "Duplicate name";
+    const badge = element("span", "identity-badge duplicate-name-badge", "Duplicate name");
     badge.title = `Firefox container ID: ${Container.getContainerTechnicalLabel(
       slotEntry.cookieStoreId,
     )}`;
@@ -3682,8 +3450,7 @@ function createContainerCard(
           await browser.contextualIdentities.remove(slotEntry.cookieStoreId);
         });
         await refreshState();
-        renderShell();
-        await renderActiveTabContent();
+        await render();
         setStatus("Container deleted.", false);
       }, "icon-button danger-icon-button"),
     );
@@ -3709,21 +3476,15 @@ function createContainerCard(
   headersTextarea.placeholder = HEADER_TEXTAREA_PLACEHOLDER;
   const pwnFoxToggle = createCheckbox(setting.pwnFoxColorEnabled);
   pwnFoxToggle.disabled = isDefault;
-  const configGrid = document.createElement("div");
-  configGrid.className = "config-grid container-config-grid";
+  const configGrid = element("div", "config-grid container-config-grid");
 
-  const leftColumn = document.createElement("div");
-  leftColumn.className = "config-column config-main container-config-main";
+  const leftColumn = element("div", "config-column config-main container-config-main");
 
-  const rightColumn = document.createElement("div");
-  rightColumn.className = "config-column config-side container-config-headers";
+  const rightColumn = element("div", "config-column config-side container-config-headers");
 
-  const leftStack = document.createElement("div");
-  leftStack.className = "container-field-stack compact-field-stack";
+  const leftStack = element("div", "container-field-stack compact-field-stack");
 
-  const proxyShortcutGroup = createIntrinsicStackGroup(
-    "container-proxy-shortcut-group shortcut-list",
-  );
+  const proxyShortcutGroup = element("div", "intrinsic-stack-group container-proxy-shortcut-group shortcut-list");
   proxyShortcutGroup.appendChild(proxyPicker);
   leftStack.appendChild(proxyShortcutGroup);
   appendContainerShortcutControls(slotEntry, proxyShortcutGroup, leftStack);
@@ -3731,8 +3492,7 @@ function createContainerCard(
   if (proxyWarning) leftStack.appendChild(proxyWarning);
   leftColumn.appendChild(leftStack);
 
-  const sidePanel = document.createElement("div");
-  sidePanel.className = "container-side-panel";
+  const sidePanel = element("div", "container-side-panel");
 
   const headersBlock = createContainerHeadersBlock({
     textarea: headersTextarea,
@@ -3855,15 +3615,13 @@ function renderContainersTab(root, containerIntegrity) {
 
 function createProxyCard(proxy, index, totalProxies, dependents = []) {
   const draft = { ...proxy, port: String(proxy.port || ""), bypass: { ...proxy.bypass } };
-  const card = document.createElement("article");
-  card.className = "editor-card proxy-card";
+  const card = element("article", "editor-card proxy-card");
   card.dataset.proxyId = proxy.id;
 
-  const header = document.createElement("div");
-  header.className = "card-top";
+  const header = element("div", "card-top");
 
-  const main = createCardHeaderMain();
-  const titleRow = createCardHeaderTitleRow();
+  const main = element("div", "card-header-main");
+  const titleRow = element("div", "card-header-title-row");
   const titleInput = createCardTitleInput(
     draft.title,
     Proxies.getProxyDisplayName(proxy),
@@ -3894,7 +3652,7 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
   const customHostsTextarea = createTextarea(draft.bypass.customHosts.join("\n"), 6);
   customHostsTextarea.placeholder = "One hostname per line";
 
-  const headerActions = createCardHeaderActions();
+  const headerActions = element("div", "card-header-actions");
   const count = dependents.length;
   const dependencyTitle = count
     ? `Currently used by ${count} container${count > 1 ? "s" : ""}`
@@ -3944,8 +3702,7 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
   usageInfo.message.textContent = dependencyTitle;
 
   if (count) {
-    const usageTags = document.createElement("div");
-    usageTags.className = "card-top-info-tags";
+    const usageTags = element("div", "card-top-info-tags");
     dependents.forEach((container) => {
       usageTags.appendChild(
         createContainerReferenceTag({
@@ -3973,11 +3730,9 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
     );
   });
 
-  const configGrid = document.createElement("div");
-  configGrid.className = "config-grid proxy-config-grid";
+  const configGrid = element("div", "config-grid proxy-config-grid");
 
-  const mainColumn = document.createElement("div");
-  mainColumn.className = "config-column config-main proxy-config-main";
+  const mainColumn = element("div", "config-column config-main proxy-config-main");
   mainColumn.appendChild(
     createCompactInlineField(
       "Type",
@@ -4014,11 +3769,9 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
     ),
   );
 
-  const sideColumn = document.createElement("div");
-  sideColumn.className = "config-column config-side proxy-config-side";
+  const sideColumn = element("div", "config-column config-side proxy-config-side");
 
-  const toggleList = document.createElement("div");
-  toggleList.className = "proxy-toggle-list";
+  const toggleList = element("div", "proxy-toggle-list");
   const proxyDnsToggle = createToggleOption(
     "Proxy DNS",
     proxyDnsInput,
@@ -4104,9 +3857,7 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
     proxyDnsInput.checked = draft.proxyDNS;
     proxyDnsInput.disabled = !proxyTypePolicy.editable;
     usernameInput.disabled = isSocks;
-    passwordInput.disabled = isSocks;
     passwordField.setDisabled(isSocks);
-    passwordField.resetVisibility();
     proxyDnsToggle.classList.toggle("disabled", proxyDnsInput.disabled);
   }
 
@@ -4243,15 +3994,13 @@ function createHostRuleCard(
   overlapIds,
   containerChoices,
 ) {
-  const card = document.createElement("article");
-  card.className = "editor-card host-rule-card";
+  const card = element("article", "editor-card host-rule-card");
   card.dataset.hostRuleId = rule.id;
 
-  const header = document.createElement("div");
-  header.className = "card-top";
+  const header = element("div", "card-top");
 
-  const main = createCardHeaderMain();
-  const titleRow = createCardHeaderTitleRow();
+  const main = element("div", "card-header-main");
+  const titleRow = element("div", "card-header-title-row");
   const nameInput = createCardTitleInput(rule.name, "Customer Portal", {
     focusId: `host-rule-name:${rule.id}`,
     autoWidthMin: CARD_TITLE_MIN_WIDTH,
@@ -4263,22 +4012,19 @@ function createHostRuleCard(
   const summary = createCardTopInfo();
   const summaryMessage = summary.message;
   const summaryPrefix = document.createElement("span");
-  const summaryAction = document.createElement("span");
-  summaryAction.className = "card-top-info-action";
+  const summaryAction = element("span", "card-top-info-action");
   const summarySuffix = document.createElement("span");
   summaryMessage.appendChild(summaryPrefix);
   summaryMessage.appendChild(summaryAction);
   summaryMessage.appendChild(summarySuffix);
   header.appendChild(summary.root);
 
-  const headerActions = createCardHeaderActions();
+  const headerActions = element("div", "card-header-actions");
 
   const enabledToggle = createCheckbox(rule.enabled);
   enabledToggle.className = "switch-toggle-input";
-  const enabledTrack = document.createElement("span");
-  enabledTrack.className = "switch-toggle-track";
-  const enabledText = document.createElement("span");
-  enabledText.className = "switch-toggle-text";
+  const enabledTrack = element("span", "switch-toggle-track");
+  const enabledText = element("span", "switch-toggle-text");
   const enabledToggleLabel = createToggleControl(enabledToggle, {
     className: "switch-toggle card-top-actionable",
     content: [enabledTrack, enabledText],
@@ -4337,20 +4083,15 @@ function createHostRuleCard(
     );
   });
 
-  const body = document.createElement("div");
-  body.className = "host-rule-card-body";
+  const body = element("div", "host-rule-card-body");
 
-  const configGrid = document.createElement("div");
-  configGrid.className = "config-grid host-rule-config-grid";
+  const configGrid = element("div", "config-grid host-rule-config-grid");
 
-  const controlsColumn = document.createElement("div");
-  controlsColumn.className = "config-column host-rule-card-column";
+  const controlsColumn = element("div", "config-column host-rule-card-column");
 
-  const patternsColumn = document.createElement("div");
-  patternsColumn.className = "config-column host-rule-card-column";
+  const patternsColumn = element("div", "config-column host-rule-card-column");
 
-  const modeSegment = document.createElement("div");
-  modeSegment.className = "host-rule-mode-segment";
+  const modeSegment = element("div", "host-rule-mode-segment");
 
   const blacklistButton = document.createElement("button");
   blacklistButton.type = "button";
@@ -4374,8 +4115,7 @@ function createHostRuleCard(
   patternsField.classList.add("textarea-field", "host-rule-patterns-field");
   patternsColumn.appendChild(patternsField);
 
-  const exceptionsSection = document.createElement("div");
-  exceptionsSection.className = "host-rule-exceptions";
+  const exceptionsSection = element("div", "host-rule-exceptions");
 
   let draft = clone(rule);
   const picker = createTokenPicker({
@@ -4745,7 +4485,7 @@ function bindEvents() {
     flushConfigSave().catch(() => undefined);
   });
 
-  window.addEventListener("resize", scheduleStickyHeaderMetrics);
+  window.addEventListener("resize", syncStickyHeaderMetrics);
   window.addEventListener("hashchange", () => {
     const target = OptionsUi.parseOptionsTarget(window.location.hash);
     if (!target) {
@@ -4804,7 +4544,6 @@ export {
   buildReorderKeyframes,
   buildTabSummaries,
   cleanupImportTransaction,
-  getHeaderPrimaryActionDescriptor,
   getInternalShortcutConflictIssue,
   importShortcutSnapshot,
   main,

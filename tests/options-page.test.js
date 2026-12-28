@@ -161,6 +161,8 @@ test("initializes the options page from Firefox-owned state", async () => {
     assert.equal(platformReads, 0);
     assert.equal(storageValues[ConfigTransfer.INSTANCE_KEY], undefined);
 
+    const primaryLabel = () => documentValue.querySelector(".header-primary-action-label").textContent;
+    assert.equal(primaryLabel(), "Create new container");
     assert.strictEqual(documentValue.querySelectorAll(".tab-button").length, 4);
     assert.strictEqual(
       documentValue.querySelectorAll(".container-card").length,
@@ -190,7 +192,7 @@ test("initializes the options page from Firefox-owned state", async () => {
     assert.deepEqual(scannedStores, ["firefox-default", "firefox-container-1"]);
     assert.deepEqual(storageValues.optionsUi, { activeTab: "containers" });
     assert.equal(documentValue.querySelector("#site-empty").hidden, false);
-    assert.equal(documentValue.querySelector(".header-primary-action-label").textContent, "New entry");
+    assert.equal(primaryLabel(), "New entry");
     const tools = documentValue.querySelector("#config-transfer-actions");
     assert.equal(tools.children.length, 1);
     assert.equal(tools.firstChild.title, "Refresh site data");
@@ -206,6 +208,7 @@ test("initializes the options page from Firefox-owned state", async () => {
       documentValue.getElementById("status").textContent,
     );
 
+    assert.equal(primaryLabel(), "Create new proxy");
     const proxyContainerLink = documentValue.querySelector(
       ".proxy-card .host-rule-tag-link",
     );
@@ -229,9 +232,17 @@ test("initializes the options page from Firefox-owned state", async () => {
     assert.match(download, /privacy-containers-config-.*\.json/);
     assert.equal(documentValue.querySelector(".tab-layout").dataset.activeTab, "proxies");
     const proxyCard = documentValue.querySelector(".proxy-card");
+    await getTabButton("Proxies").onclick();
+    assert.ok(proxyCard.isConnected);
+    const togglePassword = proxyCard.querySelector(".password-toggle-button");
+    const password = proxyCard.querySelector(".password-input-wrap input");
+    togglePassword.click();
+    assert.equal(password.type, "text");
     const typeSelect = proxyCard.querySelector("select");
     typeSelect.value = "socks";
     typeSelect.dispatchEvent(new dom.window.Event("change"));
+    assert.equal(password.type, "password");
+    assert.ok(password.disabled && togglePassword.disabled);
     const proxyToggles = [...proxyCard.querySelectorAll('input[type="checkbox"]')];
     proxyToggles.slice(0, 4).forEach((toggle) => {
       toggle.checked = !toggle.checked;
@@ -291,6 +302,7 @@ test("initializes the options page from Firefox-owned state", async () => {
     await new Promise((resolve) => {
       globalThis.setTimeout(resolve, 30);
     });
+    assert.equal(primaryLabel(), "Create new host rule");
     const exceptionLink = documentValue.querySelector(
       ".host-rule-exceptions .host-rule-tag-link",
     );

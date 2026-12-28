@@ -3,7 +3,7 @@ let inputMeasureContext = null;
 export function element(tag, className = "", text = "") {
   const node = document.createElement(tag);
   if (className) node.className = className;
-  if (text) node.textContent = text;
+  if (text !== "") node.textContent = text;
   return node;
 }
 
@@ -41,13 +41,12 @@ export function requestDecision({ title, messages, actions }) {
       resolve(value);
     }
 
-    actionRow.replaceChildren(...actions.map((action) => {
-      const button = element("button", action.className || "subtle-button", action.label);
-      button.type = "button";
-      // Firefox permission requests must run directly within the click handler.
-      button.onclick = () => finish(action.run ? action.run() : action.value);
-      return button;
-    }));
+    // Permission requests must run directly within the click handler.
+    actionRow.replaceChildren(...actions.map((action) => actionButton(
+      action.label,
+      () => finish(action.run ? action.run() : action.value),
+      action.className || "subtle-button",
+    )));
     function updateActions() {
       actions.forEach(({ enabled }, index) => {
         if (enabled) actionRow.children[index].disabled = !enabled();
@@ -64,22 +63,15 @@ export function requestDecision({ title, messages, actions }) {
 }
 
 export function createHelp(text) {
-  const help = document.createElement("button");
-  help.type = "button";
-  help.className = "help-button";
-  help.textContent = "?";
+  const help = actionButton("?", (event) => event.preventDefault(), "help-button");
   help.title = text;
   help.setAttribute("aria-label", text);
-  help.onclick = (event) => {
-    event.preventDefault();
-  };
   return help;
 }
 
 export function createField(labelText, control, helpText, options = {}) {
   const { layout = "stacked", compact = false } = options;
-  const wrapper = document.createElement("div");
-  wrapper.className = "form-field field";
+  const wrapper = element("div", "form-field field");
   if (layout === "inline") {
     wrapper.classList.add("is-inline");
   }
@@ -87,37 +79,17 @@ export function createField(labelText, control, helpText, options = {}) {
     wrapper.classList.add("is-compact");
   }
 
-  const top = document.createElement("span");
-  top.className = "field-label";
-
-  const title = document.createElement("span");
-  title.textContent = labelText;
-  top.appendChild(title);
-
-  if (helpText) {
-    top.appendChild(createHelp(helpText));
-  }
-
-  wrapper.appendChild(top);
-  wrapper.appendChild(control);
+  const top = element("span", "field-label");
+  top.append(element("span", "", labelText));
+  if (helpText) top.append(createHelp(helpText));
+  wrapper.append(top, control);
   return wrapper;
 }
 
 export function createPanel(title, subtitle) {
-  const panel = document.createElement("section");
-  panel.className = "panel";
-
-  const heading = document.createElement("h2");
-  heading.textContent = title;
-  panel.appendChild(heading);
-
-  if (subtitle) {
-    const description = document.createElement("p");
-    description.className = "panel-subtitle";
-    description.textContent = subtitle;
-    panel.appendChild(description);
-  }
-
+  const panel = element("section", "panel");
+  panel.append(element("h2", "", title));
+  if (subtitle) panel.append(element("p", "panel-subtitle", subtitle));
   return panel;
 }
 
@@ -132,8 +104,7 @@ export function createInput(value, placeholder, type = "text") {
 }
 
 export function createTextarea(value, rows) {
-  const textarea = document.createElement("textarea");
-  textarea.className = "textarea-field-control";
+  const textarea = element("textarea", "textarea-field-control");
   textarea.value = value || "";
   if (rows) {
     textarea.rows = rows;
