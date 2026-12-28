@@ -38,7 +38,6 @@ import {
 import { createId } from "../domain/ids.js";
 import {
   buildRequestContext,
-  createHostSuffixSet,
   ensureRequestTarget,
   getEffectiveCookieStoreId,
   hostMatchesAnyNormalizedRule,
@@ -144,7 +143,7 @@ import {
     toolbar: "gray",
     gray: "gray",
   };
-  const DEFAULT_TELEMETRY_HOSTS = [
+  const DEFAULT_TELEMETRY_HOSTS = Object.freeze(uniqueSortedHosts([
     "firefox-settings-attachments.cdn.mozilla.net",
     "detectportal.firefox.com",
     "contile.services.mozilla.com",
@@ -180,7 +179,8 @@ import {
     "ads-img.mozilla.org",
     "versioncheck-bg.addons.mozilla.org",
     "services.addons.mozilla.org",
-  ];
+  ]));
+
   function normalizeHostRuleName(value) {
     return normalizeText(value);
   }
@@ -338,43 +338,14 @@ import {
   }
 
   function normalizeHostRulePatterns(value) {
-    if (typeof value === "string") {
-      return parseHostPatternLines(value).patterns;
-    }
-
-    const source = Array.isArray(value) ? value : [];
-    const patterns = [];
-    const seen = new Set();
-
-    source.forEach((entry) => {
-      const normalized = normalizeHostPattern(entry);
-      if (!normalized || seen.has(normalized)) {
-        return;
-      }
-
-      seen.add(normalized);
-      patterns.push(normalized);
-    });
-
-    return patterns;
+    if (typeof value === "string") return parseHostPatternLines(value).patterns;
+    if (!Array.isArray(value)) return [];
+    return [...new Set(value.map(normalizeHostPattern).filter(Boolean))];
   }
 
   function normalizeHostRuleExceptions(value) {
-    const source = Array.isArray(value) ? value : [];
-    const exceptions = [];
-    const seen = new Set();
-
-    source.forEach((entry) => {
-      const cookieStoreId = normalizeText(entry);
-      if (!cookieStoreId || seen.has(cookieStoreId)) {
-        return;
-      }
-
-      seen.add(cookieStoreId);
-      exceptions.push(cookieStoreId);
-    });
-
-    return exceptions;
+    if (!Array.isArray(value)) return [];
+    return [...new Set(value.map(normalizeText).filter(Boolean))];
   }
 
   function normalizeHostRuleCard(rule, fallbackId) {
@@ -394,26 +365,6 @@ import {
     return source.map((rule, index) =>
       normalizeHostRuleCard(rule, `host-rule-${index + 1}`),
     );
-  }
-
-  function validateHostRule(rule, label) {
-    const normalized = normalizeHostRuleCard(rule);
-    const prefix = label || normalized.name || normalized.id;
-    const errors = [];
-
-    if (!normalized.name) {
-      errors.push(`${prefix}: name is required`);
-    }
-
-    if (!normalized.patterns.length) {
-      errors.push(`${prefix}: at least one host pattern is required`);
-    }
-
-    return {
-      rule: normalized,
-      errors,
-      valid: errors.length === 0,
-    };
   }
 
   function normalizePort(value) {
@@ -473,46 +424,21 @@ import {
     return createId("proxy");
   }
 
-  function normalizeProxy(proxy, fallbackId) {
-    const type = normalizeProxyType(proxy && proxy.type);
-    const id = normalizeText(proxy && proxy.id) || fallbackId || createProxyId();
+  function normalizeProxy(proxy, fallbackId, legacyBypass) {
+    const type = normalizeProxyType(proxy?.type);
     const isSocks = isSocksProxyType(type);
 
     return {
-      id,
-      title: normalizeText(proxy && proxy.title),
+      id: normalizeText(proxy?.id) || fallbackId || createProxyId(),
+      title: normalizeText(proxy?.title),
       type,
-      host: normalizeProxyHost(proxy && proxy.host),
-      port: normalizePort(proxy && proxy.port),
-      username: isSocks ? "" : normalizeText(proxy && proxy.username),
-      password: isSocks ? "" : normalizeText(proxy && proxy.password),
-      proxyDNS: normalizeProxyDNS(type, proxy && proxy.proxyDNS),
-      doNotProxyLocal: normalizeBoolean(proxy && proxy.doNotProxyLocal, true),
-      bypass: normalizeProxyBypass(proxy && proxy.bypass, proxy && proxy.legacyBypass),
-    };
-  }
-
-  function validateProxy(proxy, label) {
-    const normalized = normalizeProxy(proxy);
-    const prefix = label || normalized.title || normalized.id;
-    const errors = [];
-
-    if (!normalized.type) {
-      errors.push(`${prefix}: proxy type is required`);
-    }
-
-    if (!normalized.host) {
-      errors.push(`${prefix}: host is required`);
-    }
-
-    if (normalized.port == null) {
-      errors.push(`${prefix}: port must be an integer between 1 and 65535`);
-    }
-
-    return {
-      proxy: normalized,
-      errors,
-      valid: errors.length === 0,
+      host: normalizeProxyHost(proxy?.host),
+      port: normalizePort(proxy?.port),
+      username: isSocks ? "" : normalizeText(proxy?.username),
+      password: isSocks ? "" : normalizeText(proxy?.password),
+      proxyDNS: normalizeProxyDNS(type, proxy?.proxyDNS),
+      doNotProxyLocal: normalizeBoolean(proxy?.doNotProxyLocal, true),
+      bypass: normalizeProxyBypass(proxy?.bypass, legacyBypass),
     };
   }
 
@@ -542,18 +468,17 @@ import {
   }
 
   function getProxyStatus(proxy) {
-    const normalized = normalizeProxy(proxy);
     const missing = [];
 
-    if (!normalized.type) {
+    if (!normalizeProxyType(proxy?.type)) {
       missing.push("a proxy type");
     }
 
-    if (!normalized.host) {
+    if (!normalizeProxyHost(proxy?.host)) {
       missing.push("a host");
     }
 
-    if (normalized.port == null) {
+    if (normalizePort(proxy?.port) == null) {
       missing.push("a valid port");
     }
 
@@ -570,19 +495,14 @@ import {
   }
 
   function getHostRuleStatus(rule) {
-    const normalized = normalizeHostRuleCard(rule);
-    const compiledPatterns = normalized.patterns
-      .map((pattern) => compileHostPattern(pattern))
-      .filter(Boolean);
-    const isComplete = compiledPatterns.length > 0;
-
+    const enabled = normalizeHostRuleEnabled(rule?.enabled);
+    const isComplete = normalizeHostRulePatterns(rule?.patterns).length > 0;
     return {
       status: isComplete ? "complete" : "incomplete",
       isComplete,
-      isActivable: normalized.enabled && isComplete,
-      compiledPatternCount: compiledPatterns.length,
+      isActivable: enabled && isComplete,
       reason: isComplete
-        ? normalized.enabled
+        ? enabled
           ? ""
           : "This rule is saved but disabled."
         : "Add at least one host pattern to activate this rule.",
@@ -597,40 +517,25 @@ import {
     };
   }
 
-  function createDefaultProxyBypass() {
-    return {
-      optionsMethod: false,
-      customHostsEnabled: false,
-      customHosts: uniqueSortedHosts(DEFAULT_TELEMETRY_HOSTS, []),
-    };
-  }
-  function normalizeProxyBypass(value, legacyBypass) {
-    const defaults = createDefaultProxyBypass();
-    const source = value && typeof value === "object" ? value : {};
-    const legacy = legacyBypass && typeof legacyBypass === "object" ? legacyBypass : {};
-    const sourceCustomHosts = Array.isArray(source.customHosts)
-      ? source.customHosts
-      : null;
-    const legacyCustomHosts = Array.isArray(legacy.customHosts)
-      ? legacy.customHosts
-      : null;
+  function normalizeProxyBypass(value, legacy) {
+    const hosts = value?.customHosts;
+    let customHosts;
+    if (Array.isArray(hosts)) {
+      // The built-in list is stored with each proxy. Avoid reparsing every
+      // hostname on unrelated edits, but never share a mutable array.
+      const unchanged = hosts.length === DEFAULT_TELEMETRY_HOSTS.length &&
+        hosts.every((host, i) => host === DEFAULT_TELEMETRY_HOSTS[i]);
+      customHosts = unchanged ? hosts.slice() : uniqueSortedHosts(hosts);
+    } else if (Array.isArray(legacy?.customHosts)) {
+      customHosts = uniqueSortedHosts([...DEFAULT_TELEMETRY_HOSTS, ...legacy.customHosts]);
+    } else {
+      customHosts = [...DEFAULT_TELEMETRY_HOSTS];
+    }
 
     return {
-      optionsMethod: normalizeBoolean(
-        source.optionsMethod,
-        normalizeBoolean(legacy.optionsMethod, defaults.optionsMethod),
-      ),
-      customHostsEnabled: normalizeBoolean(
-        source.customHostsEnabled,
-        normalizeBoolean(legacy.customEnabled, defaults.customHostsEnabled),
-      ),
-      customHosts: uniqueSortedHosts(
-        sourceCustomHosts ||
-          (legacyCustomHosts
-            ? [...defaults.customHosts, ...legacyCustomHosts]
-            : defaults.customHosts),
-        defaults.customHosts,
-      ),
+      optionsMethod: normalizeBoolean(value?.optionsMethod, normalizeBoolean(legacy?.optionsMethod, false)),
+      customHostsEnabled: normalizeBoolean(value?.customHostsEnabled, normalizeBoolean(legacy?.customEnabled, false)),
+      customHosts,
     };
   }
 
@@ -677,27 +582,15 @@ import {
     };
   }
 
-  function normalizeConfig(rawConfig) {
-    const raw = rawConfig && typeof rawConfig === "object" ? rawConfig : {};
-    const legacyBypass = raw.bypass && typeof raw.bypass === "object" ? raw.bypass : {};
-    const proxies = Array.isArray(raw.proxies)
-      ? raw.proxies.map((proxy, index) =>
-          normalizeProxy(
-            {
-              ...proxy,
-              legacyBypass,
-            },
-            `proxy-${index + 1}`,
-          ),
-        )
-      : [];
-    const proxyIds = new Set(proxies.map((proxy) => proxy.id));
-
+  function normalizeConfig(raw) {
+    const proxies = Array.isArray(raw?.proxies) ? raw.proxies : [];
     return {
-      proxies,
-      containerSettings: normalizeContainerSettings(raw.containerSettings, proxyIds),
-      hostRules: normalizeHostRules(raw.hostRules),
-      globalHeaders: normalizeHeaderEntries(raw.globalHeaders, "global-header"),
+      proxies: proxies.map((proxy, index) =>
+        normalizeProxy(proxy, `proxy-${index + 1}`, raw.bypass),
+      ),
+      containerSettings: normalizeContainerSettings(raw?.containerSettings),
+      hostRules: normalizeHostRules(raw?.hostRules),
+      globalHeaders: normalizeHeaderEntries(raw?.globalHeaders, "global-header"),
     };
   }
 
@@ -738,9 +631,7 @@ import {
       );
     }
 
-    // The options UI persists newly created cards before required fields are filled in.
-    // Save-time validation therefore enforces identity collisions only; per-card editors
-    // still use validateProxy/validateHostRule for inline feedback.
+    // Blank cards are valid drafts. Their identities must still be unique.
     normalized.proxies.forEach((proxy) => {
       if (proxyIds.has(proxy.id)) {
         errors.push(`Duplicate proxy id: ${proxy.id}`);
@@ -777,10 +668,6 @@ import {
     return FIREFOX_TO_PWNFOX_COLORS[normalizeText(firefoxColor)] || "";
   }
 
-  function isSupportedPwnFoxColor(firefoxColor) {
-    return Boolean(getPwnFoxColorValue(firefoxColor));
-  }
-
   function getProxyById(config, proxyId) {
     if (!proxyId) {
       return null;
@@ -800,11 +687,7 @@ import {
   }
 
   function getAssignedProxyId(config, cookieStoreId) {
-    return getContainerSetting(config, cookieStoreId).proxyId;
-  }
-
-  function getAssignedProxy(config, cookieStoreId) {
-    return getProxyById(config, getAssignedProxyId(config, cookieStoreId));
+    return normalizeProxyId(config?.containerSettings?.[cookieStoreId]?.proxyId);
   }
 
   function resolveProxyAssignment(config, cookieStoreId) {
@@ -867,10 +750,6 @@ import {
 
   function supportsProxyAuth(proxy) {
     return proxy && (proxy.type === "http" || proxy.type === "https");
-  }
-
-  function getProxyBypass(proxy) {
-    return normalizeProxyBypass(proxy && proxy.bypass);
   }
 
   function asProxyRequestInfo(proxy) {
@@ -1095,8 +974,8 @@ import {
   }
 
   function detectPossibleHostRuleOverlapIds(hostRules) {
-    const activeRules = normalizeHostRules(hostRules).filter((rule) =>
-      getHostRuleStatus(rule).isActivable,
+    const activeRules = normalizeHostRules(hostRules).filter(
+      (rule) => rule.enabled && rule.patterns.length,
     );
     const overlapIds = new Set();
     const compiledEntries = activeRules.map((rule) => ({
@@ -1316,28 +1195,13 @@ import {
     );
   }
 
-  function compileBypassMatcher(bypass) {
-    const normalizedBypass = normalizeProxyBypass(bypass);
-    const customRules = createHostSuffixSet(normalizedBypass.customHosts);
-    const hasCustomHostRules =
-      normalizedBypass.customHostsEnabled && customRules.size > 0;
-
+  function compileBypassMatcher({ customHostsEnabled, customHosts, optionsMethod }) {
+    const rules = new Set(customHostsEnabled ? customHosts : []);
     return {
-      hasMatchers: normalizedBypass.optionsMethod || hasCustomHostRules,
-      optionsMethod: normalizedBypass.optionsMethod,
-      customHostsEnabled: normalizedBypass.customHostsEnabled,
-      customHosts: Array.from(customRules),
+      hasMatchers: optionsMethod || rules.size > 0,
       matches(method, host) {
-        if (normalizedBypass.optionsMethod && method === "OPTIONS") {
-          return true;
-        }
-
-        return Boolean(
-          hasCustomHostRules && hostMatchesCompiledNormalizedHost(host, customRules),
-        );
-      },
-      matchesNormalizedHost(method, normalizedHost) {
-        return this.matches(method, normalizedHost);
+        return (optionsMethod && method === "OPTIONS") ||
+          hostMatchesCompiledNormalizedHost(host, rules);
       },
     };
   }
@@ -1369,37 +1233,9 @@ import {
     };
   }
 
-  function collectRelevantRuntimeContainerIds(normalizedConfig, containerLookup) {
-    return new Set([
-      FIREFOX_DEFAULT_CONTAINER,
-      ...Object.keys(containerLookup || {}),
-      ...Object.keys(
-        normalizedConfig && normalizedConfig.containerSettings
-          ? normalizedConfig.containerSettings
-          : {},
-      ),
-    ]);
-  }
-
-  function collectRelevantRoutedContainerIds(normalizedConfig) {
-    return new Set([
-      FIREFOX_DEFAULT_CONTAINER,
-      ...Object.keys(
-        normalizedConfig && normalizedConfig.containerSettings
-          ? normalizedConfig.containerSettings
-          : {},
-      ),
-    ]);
-  }
-
-  function compileProxyRuntime(config, options) {
-    const normalized =
-      options && options.normalizedConfig ? options.normalizedConfig : normalizeConfig(config);
-    const relevantContainerIds =
-      options && options.relevantContainerIds
-        ? options.relevantContainerIds
-        : collectRelevantRoutedContainerIds(normalized);
-    const compiledProxyPlanByProxyId = {};
+  // Individual runtime compilers receive the normalized configuration.
+  function compileProxyRuntime(config) {
+    const compiledProxyPlanByProxyId = new Map();
     const proxyRuntime = {
       planByContainerId: {},
       invalidAssignmentByContainerId: {},
@@ -1411,16 +1247,16 @@ import {
     };
     let hasAnyAuthProxyAssignments = false;
 
-    relevantContainerIds.forEach((cookieStoreId) => {
-      const assignment = resolveProxyAssignment(normalized, cookieStoreId);
+    Object.keys(config.containerSettings).forEach((cookieStoreId) => {
+      const assignment = resolveProxyAssignment(config, cookieStoreId);
       const proxy = assignment.proxy;
 
       if (assignment.status === "valid" && proxy) {
-        if (!compiledProxyPlanByProxyId[proxy.id]) {
-          compiledProxyPlanByProxyId[proxy.id] = compileProxyPlan(proxy);
+        if (!compiledProxyPlanByProxyId.has(proxy.id)) {
+          compiledProxyPlanByProxyId.set(proxy.id, compileProxyPlan(proxy));
         }
 
-        const proxyPlan = compiledProxyPlanByProxyId[proxy.id];
+        const proxyPlan = compiledProxyPlanByProxyId.get(proxy.id);
         if (proxyPlan) {
           proxyRuntime.planByContainerId[cookieStoreId] = proxyPlan;
           proxyRuntime.proxiedContainerIds.push(cookieStoreId);
@@ -1475,7 +1311,7 @@ import {
     }
 
     if (
-      plan.bypassMatcher.matchesNormalizedHost(
+      plan.bypassMatcher.matches(
         context.method,
         context.normalizedHost,
       )
@@ -1495,28 +1331,24 @@ import {
     return { kind: "proxy", context, plan, reason: "" };
   }
 
-  function compileHeaderRuntime(config, containers, options) {
-    const normalized =
-      options && options.normalizedConfig ? options.normalizedConfig : normalizeConfig(config);
-    const containerLookup =
-      options && options.containerLookup
-        ? options.containerLookup
-        : createContainerLookup(containers);
-    const relevantContainerIds =
-      options && options.relevantContainerIds
-        ? options.relevantContainerIds
-        : collectRelevantRuntimeContainerIds(normalized, containerLookup);
+  function compileHeaderRuntime(config, containers) {
+    const containerLookup = createContainerLookup(containers);
+    const relevantContainerIds = new Set([
+      FIREFOX_DEFAULT_CONTAINER,
+      ...Object.keys(containerLookup),
+      ...Object.keys(config.containerSettings),
+    ]);
     const headerRuntime = {
       planByContainerId: {},
       hasAnyWork: false,
     };
 
     relevantContainerIds.forEach((cookieStoreId) => {
-      const setting = getContainerSetting(normalized, cookieStoreId);
+      const setting = config.containerSettings[cookieStoreId];
       let pwnFoxValue = "";
 
       if (
-        setting.pwnFoxColorEnabled &&
+        setting?.pwnFoxColorEnabled &&
         cookieStoreId !== FIREFOX_DEFAULT_CONTAINER &&
         containerLookup[cookieStoreId]
       ) {
@@ -1524,8 +1356,8 @@ import {
       }
 
       const headerPlan = compileHeaderPlan(
-        normalized.globalHeaders,
-        setting.headers,
+        config.globalHeaders,
+        setting?.headers || [],
         pwnFoxValue,
       );
       if (headerPlan) {
@@ -1538,20 +1370,18 @@ import {
     return headerRuntime;
   }
 
-  function compileHostRuleRuntime(config, options) {
-    const normalized =
-      options && options.normalizedConfig ? options.normalizedConfig : normalizeConfig(config);
+  function compileHostRuleRuntime(config) {
     const hostRuleRuntime = {
       orderedHostRulePlans: [],
       exactPlanIndexByHost: new Map(),
       suffixWildcardPatternTrieRoot: createWildcardPatternTrieNode(),
       fallbackWildcardPatternEntries: [],
-      hasAnyRules: normalized.hostRules.length > 0,
+      hasAnyRules: config.hostRules.length > 0,
       hasAnyEnabledRules: false,
     };
 
-    normalized.hostRules.forEach((rule) => {
-      if (!getHostRuleStatus(rule).isActivable) {
+    config.hostRules.forEach((rule) => {
+      if (!rule.enabled || !rule.patterns.length) {
         return;
       }
 
@@ -1599,37 +1429,18 @@ import {
 
   function compileRuntime(config, containers) {
     const normalized = normalizeConfig(config);
-    const containerLookup = createContainerLookup(containers);
-    const relevantContainerIds = collectRelevantRuntimeContainerIds(
-      normalized,
-      containerLookup,
-    );
-    const proxyRuntime = compileProxyRuntime(normalized, {
-      normalizedConfig: normalized,
-      relevantContainerIds: collectRelevantRoutedContainerIds(normalized),
-    });
-    const headerRuntime = compileHeaderRuntime(normalized, containers, {
-      normalizedConfig: normalized,
-      containerLookup,
-      relevantContainerIds,
-    });
-    const hostRuleRuntime = compileHostRuleRuntime(normalized, {
-      normalizedConfig: normalized,
-    });
-    const shortcutRuntime = compileShortcutRuntime(containers);
-
     return {
-      proxyRuntime,
-      headerRuntime,
-      hostRuleRuntime,
-      shortcutRuntime,
+      proxyRuntime: compileProxyRuntime(normalized),
+      headerRuntime: compileHeaderRuntime(normalized, containers),
+      hostRuleRuntime: compileHostRuleRuntime(normalized),
+      shortcutRuntime: compileShortcutRuntime(containers),
     };
   }
 
   function cleanupRemovedContainer(config, cookieStoreId) {
     const normalized = normalizeConfig(config);
     delete normalized.containerSettings[cookieStoreId];
-    return normalizeConfig(normalized);
+    return normalized;
   }
 
   function cleanupRemovedProxy(config, proxyId) {
@@ -1638,28 +1449,13 @@ import {
 
     Object.keys(normalized.containerSettings).forEach((cookieStoreId) => {
       if (normalized.containerSettings[cookieStoreId].proxyId === proxyId) {
-        normalized.containerSettings[cookieStoreId] = {
-          ...normalized.containerSettings[cookieStoreId],
-          proxyId: "",
-        };
+        const setting = normalized.containerSettings[cookieStoreId];
+        setting.proxyId = "";
+        if (!hasContainerSettingData(setting)) delete normalized.containerSettings[cookieStoreId];
       }
     });
 
-    return normalizeConfig(normalized);
-  }
-
-  function getDependentContainerNames(config, containers, proxyId) {
-    if (!proxyId) {
-      return [];
-    }
-
-    const normalized = normalizeConfig(config);
-    return getContainerSlots(containers)
-      .filter(
-        (slotEntry) =>
-          getAssignedProxyId(normalized, slotEntry.cookieStoreId) === proxyId,
-      )
-      .map((slotEntry) => slotEntry.name);
+    return normalized;
   }
 
   function getDependentHostRuleNames(config, cookieStoreId) {
@@ -1667,76 +1463,34 @@ import {
       return [];
     }
 
-    const normalized = normalizeConfig(config);
-    return normalized.hostRules
+    return normalizeHostRules(config?.hostRules)
       .filter((rule) => rule.exceptions.includes(cookieStoreId))
       .map((rule, index) => rule.name || `Host Rule ${index + 1}`);
   }
 
-  function getHostRuleMissingContainerRefs(config, containers) {
-    const normalized = normalizeConfig(config);
-    const knownContainerIds = new Set(
-      getContainerSlots(containers).map((slotEntry) => slotEntry.cookieStoreId),
-    );
-
-    return normalized.hostRules
-      .map((rule, index) => {
-        const missingCookieStoreIds = rule.exceptions.filter(
-          (cookieStoreId) => !knownContainerIds.has(cookieStoreId),
-        );
-
-        if (!missingCookieStoreIds.length) {
-          return null;
-        }
-
-        return {
-          ruleId: rule.id,
-          ruleName: rule.name || `Host Rule ${index + 1}`,
-          missingCookieStoreIds,
-        };
-      })
-      .filter(Boolean);
-  }
-
-  function getHostRuleAmbiguousContainerRefs(config, containers) {
-    const normalized = normalizeConfig(config);
-    const ambiguousContainerIds = new Set(
-      getDuplicateLiveContainerGroups(containers).flatMap((entry) =>
-        entry.containers.map((container) => container.cookieStoreId),
-      ),
-    );
-
-    return normalized.hostRules
-      .map((rule, index) => {
-        const ambiguousCookieStoreIds = rule.exceptions.filter((cookieStoreId) =>
-          ambiguousContainerIds.has(cookieStoreId),
-        );
-
-        if (!ambiguousCookieStoreIds.length) {
-          return null;
-        }
-
-        return {
-          ruleId: rule.id,
-          ruleName: rule.name || `Host Rule ${index + 1}`,
-          ambiguousCookieStoreIds,
-        };
-      })
-      .filter(Boolean);
-  }
-
   function getContainerIntegrityReport(config, containers) {
     const duplicateNameGroups = getDuplicateLiveContainerGroups(containers);
-    const ambiguousContainerIds = duplicateNameGroups.flatMap((entry) =>
-      entry.containers.map((container) => container.cookieStoreId),
+    const ambiguousContainerIds = duplicateNameGroups.flatMap((group) =>
+      group.containers.map((container) => container.cookieStoreId),
     );
+    const ambiguous = new Set(ambiguousContainerIds);
+    const known = new Set(getContainerSlots(containers).map((slot) => slot.cookieStoreId));
+    const missingHostRuleRefs = [];
+    const ambiguousHostRuleRefs = [];
 
-    return {
-      duplicateNameGroups,
-      ambiguousContainerIds,
-      missingHostRuleRefs: getHostRuleMissingContainerRefs(config, containers),
-      ambiguousHostRuleRefs: getHostRuleAmbiguousContainerRefs(config, containers),
-    };
+    config.hostRules.forEach((rule, index) => {
+      const ruleName = rule.name || `Host Rule ${index + 1}`;
+      const missingCookieStoreIds = rule.exceptions.filter((id) => !known.has(id));
+      const ambiguousCookieStoreIds = rule.exceptions.filter((id) => ambiguous.has(id));
+      if (missingCookieStoreIds.length) {
+        missingHostRuleRefs.push({ ruleId: rule.id, ruleName, missingCookieStoreIds });
+      }
+      if (ambiguousCookieStoreIds.length) {
+        ambiguousHostRuleRefs.push({ ruleId: rule.id, ruleName, ambiguousCookieStoreIds });
+      }
+    });
+
+    return { duplicateNameGroups, ambiguousContainerIds, missingHostRuleRefs, ambiguousHostRuleRefs };
   }
 
   function createConfigMeta(meta) {
@@ -1810,7 +1564,7 @@ import {
     BLOCKED_REOPEN_PREFIXES,
     CONFIG_KEY,
     CONFIG_SCHEMA_VERSION,
-    DEFAULT_TELEMETRY_HOSTS: uniqueSortedHosts(DEFAULT_TELEMETRY_HOSTS, []),
+    DEFAULT_TELEMETRY_HOSTS,
     FIREFOX_DEFAULT_CONTAINER,
     FIREFOX_TO_PWNFOX_COLORS: { ...FIREFOX_TO_PWNFOX_COLORS },
     GO_ONE_TAB_LEFT_COMMAND,
@@ -1842,7 +1596,6 @@ import {
     createConfigMeta,
     createDefaultConfig,
     createDefaultContainerSetting,
-    createDefaultProxyBypass,
     createHeaderId,
     createHostRuleId,
     compileProxyPlan,
@@ -1851,7 +1604,6 @@ import {
     detectPossibleHostRuleOverlapIds,
     buildRequestContext,
     ensureRequestTarget,
-    getAssignedProxy,
     getAssignedProxyId,
     getContainerIdForSlot,
     getContainerIntegrityReport,
@@ -1859,7 +1611,6 @@ import {
     getContainerSlot,
     getContainerSlots,
     getContainerTechnicalLabel,
-    getDependentContainerNames,
     getDuplicateLiveContainerGroups,
     getDependentHostRuleNames,
     getEffectiveCookieStoreId,
@@ -1868,13 +1619,10 @@ import {
     getHostRuleStatus,
     getHostRuleDecision,
     getHostRuleDecisionForNormalizedHost,
-    getHostRuleAmbiguousContainerRefs,
-    getHostRuleMissingContainerRefs,
     getOpenContainerSlotCommandName,
     getActionableTabValidation,
     getTabPlacementValidation,
     getProxyById,
-    getProxyBypass,
     getProxyDisplayName,
     getProxyEndpointLabel,
     getProxyTypeForDNSChoice,
@@ -1903,7 +1651,6 @@ import {
     isOpenContainerSlotCommand,
     isReopenContainerSlotCommand,
     isSocksProxyType,
-    isSupportedPwnFoxColor,
     isUsableProxy,
     mergeRequestHeadersWithCompiledPlan,
     mergeRequestHeaders,
@@ -1940,8 +1687,6 @@ import {
     uniqueSortedHosts,
     validateConfig,
     validateHostPattern,
-    validateHostRule,
-    validateProxy,
     canReopenTabUrl,
     getReopenableTabValidation,
   };

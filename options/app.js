@@ -171,51 +171,20 @@ function formatActiveCountLabel(count) {
 }
 
 function buildTabSummaries(config, containers) {
-  const normalizedConfig = Shared.normalizeConfig(config);
-  const visibleContainers = Array.isArray(containers) ? containers : [];
-  const containerCount = Container.getContainerSlots(visibleContainers).length;
-
-  let proxyActiveCount = 0;
-  let proxyDraftCount = 0;
-  normalizedConfig.proxies.forEach((proxy) => {
-    const status = Shared.getProxyStatus(proxy);
-    if (status.isActivable) {
-      proxyActiveCount += 1;
-      return;
+  function countCards(cards, getStatus) {
+    const counts = { activeCount: 0, draftCount: 0 };
+    for (const card of cards || []) {
+      const status = getStatus(card);
+      if (status.isActivable) counts.activeCount += 1;
+      else if (!status.isComplete) counts.draftCount += 1;
     }
-
-    if (status.status === "incomplete") {
-      proxyDraftCount += 1;
-    }
-  });
-
-  let hostRuleActiveCount = 0;
-  let hostRuleDraftCount = 0;
-  normalizedConfig.hostRules.forEach((rule) => {
-    const status = Shared.getHostRuleStatus(rule);
-    if (status.isActivable) {
-      hostRuleActiveCount += 1;
-      return;
-    }
-
-    if (status.status === "incomplete") {
-      hostRuleDraftCount += 1;
-    }
-  });
+    return counts;
+  }
 
   const countsByTabId = {
-    containers: {
-      activeCount: containerCount,
-      draftCount: 0,
-    },
-    proxies: {
-      activeCount: proxyActiveCount,
-      draftCount: proxyDraftCount,
-    },
-    "host-rules": {
-      activeCount: hostRuleActiveCount,
-      draftCount: hostRuleDraftCount,
-    },
+    containers: { activeCount: (containers?.length || 0) + 1, draftCount: 0 },
+    proxies: countCards(config?.proxies, Shared.getProxyStatus),
+    "host-rules": countCards(config?.hostRules, Shared.getHostRuleStatus),
   };
 
   return OptionsUi.TAB_DEFINITIONS.map((tab) => {
@@ -232,15 +201,14 @@ function getTabSummaries() {
 }
 
 function shouldShowExternalContainerGuessWarning(config, containers) {
-  const normalizedConfig = Shared.normalizeConfig(config);
   const liveContainerIds = new Set(
     (Array.isArray(containers) ? containers : [])
       .map((container) => container && container.cookieStoreId)
       .filter(Boolean),
   );
 
-  return normalizedConfig.hostRules.some((rule) => {
-    if (!Shared.getHostRuleStatus(rule).isActivable) {
+  return Shared.normalizeHostRules(config?.hostRules).some((rule) => {
+    if (!rule.enabled || !rule.patterns.length) {
       return false;
     }
 
@@ -1559,7 +1527,6 @@ async function createProxyAndFocus(options) {
     username: "",
     password: "",
     doNotProxyLocal: true,
-    bypass: Shared.createDefaultProxyBypass(),
   });
 
   await insertConfigCollectionItem({
@@ -3902,42 +3869,8 @@ function renderContainersTab(root, containerIntegrity) {
   renderContainersList(root, containerIntegrity);
 }
 
-function createProxyDependencyNote(proxyId, containerIntegrity) {
-  const choices = getContainerChoices(state.containers, containerIntegrity.ambiguousContainerIds);
-  const dependents = [...choices.values()].filter((entry) =>
-    Shared.getAssignedProxyId(state.config, entry.cookieStoreId) === proxyId,
-  );
-
-  if (!dependents.length) {
-    return {
-      inUse: false,
-      message: "Not assigned to any container",
-      containers: [],
-    };
-  }
-
-  const count = dependents.length;
-  return {
-    inUse: true,
-    message: `Currently used by ${count} container${count > 1 ? "s" : ""}`,
-    containers: dependents,
-  };
-}
-
-function createProxyCard(proxy, index, totalProxies, containerIntegrity) {
-  const draft = {
-    id: proxy.id,
-    title: proxy.title,
-    type: proxy.type,
-    host: proxy.host,
-    port: String(proxy.port || ""),
-    username: proxy.username,
-    password: proxy.password,
-    proxyDNS: proxy.proxyDNS,
-    doNotProxyLocal: proxy.doNotProxyLocal,
-    bypass: Shared.getProxyBypass(proxy),
-  };
-
+function createProxyCard(proxy, index, totalProxies, dependents = []) {
+  const draft = { ...proxy, port: String(proxy.port || ""), bypass: { ...proxy.bypass } };
   const card = document.createElement("article");
   card.className = "editor-card proxy-card";
   card.dataset.proxyId = proxy.id;
@@ -3977,9 +3910,11 @@ function createProxyCard(proxy, index, totalProxies, containerIntegrity) {
   const customHostsTextarea = createTextarea(draft.bypass.customHosts.join("\n"), 6);
   customHostsTextarea.placeholder = "One hostname per line";
 
-  const dependencyNote = createProxyDependencyNote(proxy.id, containerIntegrity);
   const headerActions = createCardHeaderActions();
-  const dependencyTitle = dependencyNote.message;
+  const count = dependents.length;
+  const dependencyTitle = count
+    ? `Currently used by ${count} container${count > 1 ? "s" : ""}`
+    : "Not assigned to any container";
   headerActions.appendChild(createCardKindBadge("Proxy"));
   const statusBadgeSlot = document.createElement("span");
   headerActions.appendChild(statusBadgeSlot);
@@ -4015,19 +3950,19 @@ function createProxyCard(proxy, index, totalProxies, containerIntegrity) {
   );
   deleteButton.title = dependencyTitle;
   deleteButton.setAttribute("aria-label", dependencyTitle);
-  deleteButton.disabled = dependencyNote.inUse;
+  deleteButton.disabled = count > 0;
   headerActions.appendChild(deleteButton);
 
   const usageInfo = createCardTopInfo({
-    tone: dependencyNote.inUse ? "" : "muted",
+    tone: count > 0 ? "" : "muted",
     wrap: false,
   });
-  usageInfo.message.textContent = dependencyNote.message;
+  usageInfo.message.textContent = dependencyTitle;
 
-  if (dependencyNote.containers.length) {
+  if (count) {
     const usageTags = document.createElement("div");
     usageTags.className = "card-top-info-tags";
-    dependencyNote.containers.forEach((container) => {
+    dependents.forEach((container) => {
       usageTags.appendChild(
         createContainerReferenceTag({
           ...container,
@@ -4150,10 +4085,9 @@ function createProxyCard(proxy, index, totalProxies, containerIntegrity) {
       !proxyStatus.isActivable,
     );
     if (!proxyStatus.isActivable) {
-      const blockedCount = dependencyNote.containers.length;
       const impact =
-        blockedCount > 0
-          ? ` ${blockedCount} assigned container${blockedCount > 1 ? "s are" : " is"} blocked until this proxy is completed or removed.`
+        count > 0
+          ? ` ${count} assigned container${count > 1 ? "s are" : " is"} blocked until this proxy is completed or removed.`
           : "";
       syncStatusNote(
         statusNote,
@@ -4200,26 +4134,7 @@ function createProxyCard(proxy, index, totalProxies, containerIntegrity) {
       return;
     }
 
-    const nextProxy = Shared.normalizeProxy({
-      id: draft.id,
-      title: draft.title,
-      type: draft.type,
-      host: draft.host,
-      port: draft.port,
-      username: draft.username,
-      password: draft.password,
-      proxyDNS: draft.proxyDNS,
-      doNotProxyLocal: draft.doNotProxyLocal,
-      bypass: {
-        optionsMethod: draft.bypass.optionsMethod,
-        customHostsEnabled: draft.bypass.customHostsEnabled,
-        customHosts: Shared.uniqueSortedHosts(
-          draft.bypass.customHosts,
-          [],
-        ),
-      },
-    });
-
+    const nextProxy = Shared.normalizeProxy(draft);
     error.hidden = true;
     error.textContent = "";
     titleInput.placeholder = Shared.getProxyDisplayName(nextProxy);
@@ -4284,10 +4199,7 @@ function createProxyCard(proxy, index, totalProxies, containerIntegrity) {
     applyDraft(0);
   };
   customHostsTextarea.oninput = () => {
-    draft.bypass.customHosts = Shared.uniqueSortedHosts(
-      customHostsTextarea.value.split(/\r?\n/),
-      [],
-    );
+    draft.bypass.customHosts = customHostsTextarea.value.split(/\r?\n/);
     applyDraft(400);
   };
   typeSelect.onchange = () => {
@@ -4330,15 +4242,12 @@ function renderProxiesTab(root, containerIntegrity) {
       ),
     );
   } else {
-    state.config.proxies.forEach((proxy, index) => {
-      root.appendChild(
-        createProxyCard(
-          proxy,
-          index,
-          state.config.proxies.length,
-          containerIntegrity,
-        ),
-      );
+    const choices = getContainerChoices(state.containers, containerIntegrity.ambiguousContainerIds);
+    const byProxy = Map.groupBy(choices.values(), ({ cookieStoreId }) =>
+      Shared.getAssignedProxyId(state.config, cookieStoreId),
+    );
+    state.config.proxies.forEach((proxy, index, proxies) => {
+      root.append(createProxyCard(proxy, index, proxies.length, byProxy.get(proxy.id)));
     });
   }
 }

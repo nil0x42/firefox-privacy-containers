@@ -39,23 +39,9 @@ export function normalizeHostRule(value) {
   return text.replace(/\.+$/, "");
 }
 
-export function uniqueSortedHosts(values, fallback) {
-  const source = Array.isArray(values) ? values : fallback || [];
-  const hosts = [];
-  const seen = new Set();
-
-  source.forEach((value) => {
-    const host = normalizeHostRule(value);
-    if (!host || seen.has(host)) {
-      return;
-    }
-
-    seen.add(host);
-    hosts.push(host);
-  });
-
-  hosts.sort();
-  return hosts;
+export function uniqueSortedHosts(values, fallback = []) {
+  const source = Array.isArray(values) ? values : fallback;
+  return [...new Set(source.map(normalizeHostRule).filter(Boolean))].sort();
 }
 
 export function parseRequestTarget(url) {
@@ -164,10 +150,6 @@ export function isLoopbackHost(host) {
   return Boolean(
     normalizedHost && isLoopbackNormalizedHost(normalizedHost),
   );
-}
-
-export function createHostSuffixSet(rules) {
-  return new Set(uniqueSortedHosts(rules, []));
 }
 
 export function hostMatchesCompiledNormalizedHost(normalizedHost, compiledRules) {

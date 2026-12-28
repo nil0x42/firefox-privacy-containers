@@ -410,7 +410,11 @@ test("normalizes proxies with socks DNS enabled by default", () => {
     password: "",
     proxyDNS: true,
     doNotProxyLocal: true,
-    bypass: Shared.createDefaultProxyBypass(),
+    bypass: {
+      optionsMethod: false,
+      customHostsEnabled: false,
+      customHosts: Shared.DEFAULT_TELEMETRY_HOSTS,
+    },
   });
 });
 
@@ -519,14 +523,14 @@ test("adapts internal proxy types to Firefox request info", () => {
 });
 
 test("validates proxy settings and duplicate ids", () => {
-  const valid = Shared.validateProxy({
+  const valid = Shared.getProxyStatus({
     id: "proxy-1",
     type: "https",
     host: "127.0.0.1",
     port: "8080",
   });
 
-  assert.strictEqual(valid.valid, true);
+  assert.strictEqual(valid.isActivable, true);
 
   const invalidConfig = Shared.validateConfig({
     proxies: [
@@ -1206,27 +1210,16 @@ test("derives slot metadata from live container order", () => {
   );
 });
 
-test("tracks proxy dependents by container name", () => {
-  const config = Shared.normalizeConfig({
-    proxies: [
-      { id: "proxy-1", type: "http", host: "127.0.0.1", port: 8080 },
-    ],
-    containerSettings: {
-      "firefox-container-1": { proxyId: "proxy-1" },
-      "firefox-container-2": { proxyId: "proxy-1" },
-    },
-  });
-
-  const names = Shared.getDependentContainerNames(
-    config,
-    [
-      { cookieStoreId: "firefox-container-1", name: "Work" },
-      { cookieStoreId: "firefox-container-2", name: "Shop" },
-    ],
-    "proxy-1",
-  );
-
-  assert.deepStrictEqual(names, ["Work", "Shop"]);
+test("default bypass hosts stay independent across proxies and saved configurations", () => {
+  const config = Shared.normalizeConfig({ proxies: [{ id: "p1" }, { id: "p2" }] });
+  const saved = Shared.normalizeConfig(config);
+  const custom = saved.proxies[0].bypass.customHosts;
+  assert.notStrictEqual(custom, config.proxies[0].bypass.customHosts);
+  custom[0] = "OWNER.EXAMPLE";
+  assert.deepStrictEqual(saved.proxies[1].bypass.customHosts, Shared.DEFAULT_TELEMETRY_HOSTS);
+  const changed = Shared.normalizeConfig(saved).proxies[0].bypass.customHosts;
+  assert.ok(changed.includes("owner.example"));
+  assert.ok(!changed.includes(Shared.DEFAULT_TELEMETRY_HOSTS[0]));
 });
 
 test("cleans removed container references", () => {

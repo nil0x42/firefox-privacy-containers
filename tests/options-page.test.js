@@ -207,6 +207,7 @@ test("initializes the options page from Firefox-owned state", async () => {
     assert.equal(tools.children.length, 2);
     assert.equal(documentValue.querySelector(".site-data"), null);
     assert.ok(proxyContainerLink, documentValue.querySelector(".proxy-card").textContent);
+    assert.match(proxyContainerLink.textContent, /Work/);
     assert.strictEqual(
       proxyContainerLink.href,
       "moz-extension://test/options/app.html#containers?focus=firefox-container-1",

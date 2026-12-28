@@ -1776,7 +1776,7 @@ test("tracks missing containers and host rule dependents", () => {
       },
     ],
   });
-  const missing = Shared.getHostRuleMissingContainerRefs(config, [
+  const { missingHostRuleRefs } = Shared.getContainerIntegrityReport(config, [
     { cookieStoreId: "firefox-container-1", name: "Work" },
   ]);
   const dependents = Shared.getDependentHostRuleNames(
@@ -1784,7 +1784,7 @@ test("tracks missing containers and host rule dependents", () => {
     "firefox-container-1",
   );
 
-  assert.deepStrictEqual(missing, [
+  assert.deepStrictEqual(missingHostRuleRefs, [
     {
       ruleId: "rule-1",
       ruleName: "Work sites",
