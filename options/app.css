@@ -783,7 +783,7 @@ main {
   flex: 0 1 auto;
 }
 
-.card-header-main-fill {
+.container-card .card-header-main {
   flex: 1 1 auto;
 }
 
@@ -998,12 +998,12 @@ main {
   font-weight: 700;
 }
 
-.card-top-info-message.is-nowrap {
+.proxy-card .card-top-info-message {
   white-space: nowrap;
   flex: 0 0 auto;
 }
 
-.card-top-info-message.is-wrap {
+.host-rule-card .card-top-info-message {
   white-space: normal;
   overflow-wrap: anywhere;
   flex: 1 1 auto;
@@ -2203,6 +2203,7 @@ button.firefox-pref-copy-button {
   white-space: pre-wrap;
 }
 
+.identity-badge[hidden],
 .status-note[hidden] {
   display: none;
 }

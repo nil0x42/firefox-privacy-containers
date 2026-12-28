@@ -39,8 +39,11 @@ import {
 } from "./dom.js";
 import { createTokenPicker, getContainerChoices } from "./picker.js";
 import {
+  appendCardHeader,
   captureCardMove,
+  createCardInfo,
   createCardTitleInput,
+  createDraftStatus,
   findCard,
   focusNewCard,
   highlightCard,
@@ -325,28 +328,6 @@ function createIconButton(title, svgMarkup, handler, className) {
   return button;
 }
 
-function createCardTopInfo(options) {
-  const info = element("div", "card-top-info");
-
-  if (options && options.tone) {
-    info.classList.add(`is-${options.tone}`);
-  }
-
-  const message = element("p", "card-top-info-message");
-
-  if (options && options.wrap === false) {
-    message.classList.add("is-nowrap");
-  } else {
-    message.classList.add("is-wrap");
-  }
-
-  info.appendChild(message);
-  return {
-    root: info,
-    message,
-  };
-}
-
 function createPasswordField(value, placeholder) {
   const input = createInput(value, placeholder, "password");
   const toggle = actionButton("", () => {
@@ -372,8 +353,11 @@ function createPasswordField(value, placeholder) {
   };
 }
 
-function createNote(text, className) {
-  return element("p", className || "muted", text);
+function appendInlineError(parent) {
+  const error = element("p", "inline-error");
+  error.hidden = true;
+  parent.append(error);
+  return error;
 }
 
 function createEmptyState(title, description) {
@@ -386,51 +370,12 @@ function createCardKindBadge(label) {
   return element("span", "identity-badge card-kind-badge", label);
 }
 
-function createStatusBadge(label, tone) {
-  const badge = element("span", "identity-badge");
-  if (tone === "draft") {
-    badge.classList.add("draft-status-badge");
-  } else if (tone === "invalid") {
-    badge.classList.add("invalid-status-badge");
-  }
-  badge.textContent = label;
-  return badge;
-}
-
-function createStatusNote(text, tone, hidden = true) {
-  const note = createNote(text || "", "status-note");
-  if (tone) {
-    note.classList.add(`is-${tone}`);
-  }
-  note.hidden = hidden;
-  return note;
-}
-
-function syncStatusNote(note, tone, text, hidden) {
-  note.className = tone ? `status-note is-${tone}` : "status-note";
-  note.textContent = text || "";
-  note.hidden = Boolean(hidden);
-}
-
-function syncStatusBadgeSlot(slot, label, tone, isVisible) {
-  slot.textContent = "";
-  if (!isVisible) {
-    return;
-  }
-
-  slot.appendChild(createStatusBadge(label, tone));
-}
-
-function normalizeVisibleContainerName(value) {
-  return Container.normalizeContainerIdentityName(value);
-}
-
 function findContainerNameConflict(
   name,
   excludedCookieStoreId,
   containers = state.containers,
 ) {
-  const normalizedName = normalizeVisibleContainerName(name);
+  const normalizedName = Container.normalizeContainerIdentityName(name);
   if (!normalizedName) {
     return null;
   }
@@ -442,7 +387,7 @@ function findContainerNameConflict(
       }
 
       const pending = state.pendingIdentitySaves.get(slotEntry.cookieStoreId);
-      return normalizeVisibleContainerName(pending?.draft.name || slotEntry.name) === normalizedName;
+      return Container.normalizeContainerIdentityName(pending?.draft.name || slotEntry.name) === normalizedName;
     }) || null
   );
 }
@@ -461,8 +406,8 @@ function canKeepContainerVisibleName(cookieStoreId, name) {
   }
 
   return (
-    normalizeVisibleContainerName(current.name) ===
-    normalizeVisibleContainerName(name)
+    Container.normalizeContainerIdentityName(current.name) ===
+    Container.normalizeContainerIdentityName(name)
   );
 }
 
@@ -528,9 +473,7 @@ function createContainerIntegrityAlert(title, subtitle, items) {
 
   const list = element("div", "integrity-alert-list");
 
-  items.forEach((item) => {
-    list.appendChild(createNote(item, "integrity-alert-item"));
-  });
+  for (const item of items) list.append(element("p", "integrity-alert-item", item));
 
   panel.appendChild(list);
   return panel;
@@ -558,10 +501,8 @@ function createFirefoxExternalLinkWarning() {
 
   const content = element("div", "integrity-alert-list");
 
-  const explanation = createNote(
-    "Firefox has its own container-guessing behavior for links opened from another application. This is a Firefox choice: you can keep its automatic session reuse or prefer predictable Host Rule selection.",
-    "integrity-alert-item",
-  );
+  const explanation = element("p", "integrity-alert-item",
+    "When another application opens a link, Firefox may reuse an existing session by choosing a container for you.");
 
   const instructions = element("p", "integrity-alert-item");
   instructions.append(
@@ -894,8 +835,8 @@ async function createContainerAndFocus() {
     created?.cookieStoreId ||
     state.containers.find(
       (container) =>
-        normalizeVisibleContainerName(container.name) ===
-        normalizeVisibleContainerName(title),
+        Container.normalizeContainerIdentityName(container.name) ===
+        Container.normalizeContainerIdentityName(title),
     )?.cookieStoreId ||
     "";
 
@@ -1670,9 +1611,7 @@ function renderGlobalOptions(root) {
 
   panel.appendChild(layout);
 
-  const error = createNote("", "inline-error");
-  error.hidden = true;
-  panel.appendChild(error);
+  const error = appendInlineError(panel);
 
   bindHeaderTextarea(
     textarea,
@@ -1758,25 +1697,15 @@ function createContainerCard(
   const card = element("article", "editor-card container-card");
   card.id = `containers:${slotEntry.cookieStoreId}`;
 
-  const header = element("div", "card-top");
-
-  const main = element("div", "card-header-main card-header-main-fill");
-  main.append(createAppearance(slotEntry, state, () => {
+  const appearance = createAppearance(slotEntry, state, () => {
     headersBlock.sync();
     saveIdentity(0);
-  }));
-
-  const titleRow = element("div", "card-header-title-row");
+  });
   const nameInput = createCardTitleInput(slotEntry.name, "Container name", {
     persistentActive: !isDefault,
     disabled: isDefault,
   });
-  titleRow.appendChild(nameInput);
-  main.appendChild(titleRow);
-  header.appendChild(main);
-
-  const headerActions = element("div", "card-header-actions");
-
+  const headerActions = appendCardHeader(card, nameInput, appearance);
   if (isDefault) {
     const badge = element("span", "identity-badge", "Default container");
     headerActions.appendChild(badge);
@@ -1791,7 +1720,7 @@ function createContainerCard(
   }
 
   headerActions.appendChild(createCardKindBadge("Container"));
-  const proxyBadge = proxyIssue ? createStatusBadge("Proxy blocked", "invalid") : null;
+  const proxyBadge = proxyIssue ? element("span", "identity-badge invalid-status-badge", "Proxy blocked") : null;
   if (proxyBadge) headerActions.append(proxyBadge);
 
   if (!isDefault) {
@@ -1824,11 +1753,7 @@ function createContainerCard(
     );
   }
 
-  header.appendChild(headerActions);
-
-  card.appendChild(header);
-
-  const proxyWarning = proxyIssue ? createStatusNote(proxyIssue, "invalid", false) : null;
+  const proxyWarning = proxyIssue ? element("p", "status-note is-invalid", proxyIssue) : null;
   const proxyPicker = createProxyPicker(proxyChoices, setting.proxyId, (nextProxyId) => {
     proxyBadge?.remove();
     proxyWarning?.remove();
@@ -1880,13 +1805,9 @@ function createContainerCard(
   configGrid.appendChild(rightColumn);
   card.appendChild(configGrid);
 
-  const identityError = createNote("", "inline-error");
-  identityError.hidden = true;
-  leftColumn.appendChild(identityError);
+  const identityError = appendInlineError(leftColumn);
 
-  const headersError = createNote("", "inline-error");
-  headersError.hidden = true;
-  sidePanel.appendChild(headersError);
+  const headersError = appendInlineError(sidePanel);
 
   function saveIdentity(delay) {
     const normalizedName = Container.normalizeContainerName(nameInput.value);
@@ -1906,7 +1827,7 @@ function createContainerCard(
     identityError.hidden = true;
     identityError.textContent = "";
     slotEntry.name = normalizedName;
-    main.querySelector(".identity-trigger").setAttribute("aria-label", `Edit appearance for ${normalizedName}`);
+    appearance.querySelector(".identity-trigger").setAttribute("aria-label", `Edit appearance for ${normalizedName}`);
 
     scheduleContainerIdentitySave(
       slotEntry.cookieStoreId,
@@ -1983,14 +1904,8 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
   const card = element("article", "editor-card proxy-card");
   card.id = `proxies:${proxy.id}`;
 
-  const header = element("div", "card-top");
-
-  const main = element("div", "card-header-main");
-  const titleRow = element("div", "card-header-title-row");
   const titleInput = createCardTitleInput(draft.title, Proxies.getProxyDisplayName(proxy));
-  titleRow.appendChild(titleInput);
-  main.appendChild(titleRow);
-  header.appendChild(main);
+  const headerActions = appendCardHeader(card, titleInput);
   const typeSelect = createSelect(
     Proxies.PROXY_TYPES.map((type) => ({
       value: type,
@@ -2010,14 +1925,12 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
   const customHostsTextarea = createTextarea(draft.bypass.customHosts.join("\n"), 6);
   customHostsTextarea.placeholder = "One hostname per line";
 
-  const headerActions = element("div", "card-header-actions");
   const count = dependents.length;
   const dependencyTitle = count
     ? `Currently used by ${count} container${count > 1 ? "s" : ""}`
     : "Not assigned to any container";
   headerActions.appendChild(createCardKindBadge("Proxy"));
-  const statusBadgeSlot = document.createElement("span");
-  headerActions.appendChild(statusBadgeSlot);
+  const draftStatus = createDraftStatus(headerActions);
 
   appendCollectionMoveActions(headerActions, {
     index,
@@ -2044,15 +1957,12 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
     },
     "icon-button danger-icon-button",
   );
-  deleteButton.title = dependencyTitle;
-  deleteButton.setAttribute("aria-label", dependencyTitle);
   deleteButton.disabled = count > 0;
+  if (count) deleteButton.title = `${dependencyTitle}. Remove those assignments before deleting this proxy.`;
   headerActions.appendChild(deleteButton);
 
-  const usageInfo = createCardTopInfo({
-    tone: count > 0 ? "" : "muted",
-    wrap: false,
-  });
+  const usageInfo = createCardInfo();
+  usageInfo.root.classList.toggle("is-muted", !count);
   usageInfo.message.textContent = dependencyTitle;
 
   if (count) {
@@ -2069,9 +1979,7 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
     usageInfo.root.appendChild(usageTags);
   }
 
-  header.appendChild(usageInfo.root);
-  header.appendChild(headerActions);
-  card.appendChild(header);
+  headerActions.before(usageInfo.root);
 
   const configGrid = element("div", "config-grid proxy-config-grid");
 
@@ -2149,12 +2057,9 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
   configGrid.appendChild(sideColumn);
   card.appendChild(configGrid);
 
-  const error = createNote("", "inline-error");
-  error.hidden = true;
-  card.appendChild(error);
+  const error = appendInlineError(card);
 
-  const statusNote = createStatusNote("", "draft");
-  card.appendChild(statusNote);
+  card.append(draftStatus.note);
 
   function syncProxyStatus(proxyValue, previous) {
     const proxyStatus = Proxies.getProxyStatus(proxyValue);
@@ -2163,26 +2068,10 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
       if (before.isActivable !== proxyStatus.isActivable) renderTabNav();
       else if (before.reason === proxyStatus.reason) return;
     }
-    syncStatusBadgeSlot(
-      statusBadgeSlot,
-      "Draft",
-      "draft",
-      !proxyStatus.isActivable,
-    );
-    if (!proxyStatus.isActivable) {
-      const impact =
-        count > 0
-          ? ` ${count} assigned container${count > 1 ? "s are" : " is"} blocked until this proxy is completed or removed.`
-          : "";
-      syncStatusNote(
-        statusNote,
-        "draft",
-        `${proxyStatus.reason}${impact}`,
-        false,
-      );
-    } else {
-      syncStatusNote(statusNote, "draft", "", true);
-    }
+    const impact = count
+      ? ` ${count} assigned container${count > 1 ? "s are" : " is"} blocked until this proxy is completed or removed.`
+      : "";
+    draftStatus.update(proxyStatus, impact);
   }
 
   function syncProxyFields(previousType) {
@@ -2296,11 +2185,7 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
 }
 
 function renderProxiesTab(root, containerIntegrity) {
-  const intro = createNote(
-    "Create reusable proxies here. Each proxy can then be assigned to multiple containers from the Containers tab.",
-    "tab-intro",
-  );
-  root.appendChild(intro);
+  root.append(element("p", "tab-intro", "Assign a proxy to one or more containers from the Containers tab."));
 
   if (containerIntegrity.duplicateNameGroups.length) {
     root.appendChild(
@@ -2342,26 +2227,12 @@ function createHostRuleCard(
   const card = element("article", "editor-card host-rule-card");
   card.id = `host-rules:${rule.id}`;
 
-  const header = element("div", "card-top");
-
-  const main = element("div", "card-header-main");
-  const titleRow = element("div", "card-header-title-row");
   const nameInput = createCardTitleInput(rule.name, "Customer Portal");
-  titleRow.appendChild(nameInput);
-  main.appendChild(titleRow);
-  header.appendChild(main);
-
-  const summary = createCardTopInfo();
-  const summaryMessage = summary.message;
-  const summaryPrefix = document.createElement("span");
+  const headerActions = appendCardHeader(card, nameInput);
+  const summary = createCardInfo();
   const summaryAction = element("span", "card-top-info-action");
-  const summarySuffix = document.createElement("span");
-  summaryMessage.appendChild(summaryPrefix);
-  summaryMessage.appendChild(summaryAction);
-  summaryMessage.appendChild(summarySuffix);
-  header.appendChild(summary.root);
-
-  const headerActions = element("div", "card-header-actions");
+  summary.message.append("Matching hosts are ", summaryAction, " everywhere except the selected containers.");
+  headerActions.before(summary.root);
 
   const enabledToggle = createCheckbox(rule.enabled);
   enabledToggle.className = "switch-toggle-input";
@@ -2372,8 +2243,7 @@ function createHostRuleCard(
     content: [enabledTrack, enabledText],
   });
   headerActions.appendChild(createCardKindBadge("Host Rule"));
-  const statusBadgeSlot = document.createElement("span");
-  headerActions.appendChild(statusBadgeSlot);
+  const draftStatus = createDraftStatus(headerActions);
   headerActions.appendChild(enabledToggleLabel);
 
   appendCollectionMoveActions(headerActions, {
@@ -2404,9 +2274,6 @@ function createHostRuleCard(
       "icon-button danger-icon-button",
     ),
   );
-
-  header.appendChild(headerActions);
-  card.appendChild(header);
 
   const body = element("div", "host-rule-card-body");
 
@@ -2462,12 +2329,9 @@ function createHostRuleCard(
   configGrid.appendChild(patternsColumn);
   body.appendChild(configGrid);
 
-  const error = createNote("", "inline-error");
-  error.hidden = true;
-  body.appendChild(error);
+  const error = appendInlineError(body);
 
-  const statusNote = createStatusNote("", "draft");
-  body.appendChild(statusNote);
+  body.append(draftStatus.note);
 
   card.appendChild(body);
 
@@ -2483,12 +2347,10 @@ function createHostRuleCard(
     whitelistButton.setAttribute("aria-pressed", String(!isBlacklist));
     summary.root.classList.toggle("is-blacklist", isBlacklist);
     summary.root.classList.toggle("is-whitelist", !isBlacklist);
-    summaryPrefix.textContent = "Matching hosts are ";
     summaryAction.textContent = isBlacklist ? "blocked" : "allowed";
     summaryAction.className = isBlacklist
       ? "card-top-info-action is-blocked"
       : "card-top-info-action is-allowed";
-    summarySuffix.textContent = " everywhere except the selected containers.";
   }
 
   function syncCardState() {
@@ -2502,18 +2364,7 @@ function createHostRuleCard(
     enabledText.textContent = isDisabled ? "Disabled" : "Enabled";
     enabledText.classList.toggle("is-disabled", isDisabled);
     enabledToggleLabel.classList.toggle("is-disabled", isDisabled);
-    syncStatusBadgeSlot(
-      statusBadgeSlot,
-      "Draft",
-      "draft",
-      ruleStatus.status === "incomplete",
-    );
-    syncStatusNote(
-      statusNote,
-      "draft",
-      ruleStatus.status === "incomplete" ? ruleStatus.reason : "",
-      ruleStatus.status !== "incomplete",
-    );
+    draftStatus.update(ruleStatus);
     nameInput.disabled = isDisabled;
     body
       .querySelectorAll("input, textarea, button")
@@ -2572,12 +2423,7 @@ function renderHostRulesTab(root, containerIntegrity) {
 
   root.appendChild(createFirefoxExternalLinkWarning());
 
-  root.appendChild(
-    createNote(
-      "Rules are evaluated top to bottom; the first matching card wins.",
-      "tab-intro",
-    ),
-  );
+  root.append(element("p", "tab-intro", "Rules run from top to bottom. The first matching rule wins."));
 
   const missingRefs = containerIntegrity.missingHostRuleRefs;
   if (missingRefs.length) {

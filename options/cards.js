@@ -1,4 +1,4 @@
-import { createInput } from "./dom.js";
+import { createInput, element } from "./dom.js";
 
 const SCROLL_GAP = 12;
 const EASING = "cubic-bezier(0.22, 0.9, 0.26, 1)";
@@ -13,6 +13,37 @@ export function createCardTitleInput(value, placeholder, { persistentActive, dis
   if (persistentActive) input.classList.add("card-top-persistent-active");
   input.disabled = Boolean(disabled);
   return input;
+}
+
+export function appendCardHeader(card, title, appearance) {
+  const header = element("div", "card-top");
+  const main = element("div", "card-header-main");
+  if (appearance) main.append(appearance);
+  const titleRow = element("div", "card-header-title-row");
+  titleRow.append(title);
+  main.append(titleRow);
+  const actions = element("div", "card-header-actions");
+  header.append(main, actions);
+  card.append(header);
+  return actions;
+}
+
+export function createCardInfo() {
+  const root = element("div", "card-top-info");
+  const message = element("p", "card-top-info-message");
+  root.append(message);
+  return { root, message };
+}
+
+export function createDraftStatus(actions) {
+  const badge = element("span", "identity-badge draft-status-badge", "Draft");
+  const note = element("p", "status-note is-draft");
+  actions.append(badge);
+  function update({ isComplete, reason }, impact = "") {
+    badge.hidden = note.hidden = isComplete;
+    note.textContent = isComplete ? "" : reason + impact;
+  }
+  return { note, update };
 }
 
 // Titles share one font and padding. Read the style once before writing any widths.

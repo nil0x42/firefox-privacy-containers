@@ -615,19 +615,19 @@ test("reports draft status for incomplete proxies and host rules", () => {
     patterns: ["example.com"],
   });
 
-  assert.strictEqual(proxyStatus.status, "incomplete");
+  assert.strictEqual(proxyStatus.isComplete, false);
   assert.strictEqual(proxyStatus.isActivable, false);
   assert.strictEqual(
     proxyStatus.reason,
     "Add a host to activate this proxy.",
   );
-  assert.strictEqual(hostRuleDraftStatus.status, "incomplete");
+  assert.strictEqual(hostRuleDraftStatus.isComplete, false);
   assert.strictEqual(hostRuleDraftStatus.isActivable, false);
   assert.strictEqual(
     hostRuleDraftStatus.reason,
     "Add at least one host pattern to activate this rule.",
   );
-  assert.strictEqual(hostRuleDisabledStatus.status, "complete");
+  assert.strictEqual(hostRuleDisabledStatus.isComplete, true);
   assert.strictEqual(hostRuleDisabledStatus.isActivable, false);
 });
 

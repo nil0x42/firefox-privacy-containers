@@ -212,10 +212,8 @@ export function getProxyStatus(proxy) {
 
   const isComplete = missing.length === 0;
   return {
-    status: isComplete ? "complete" : "incomplete",
     isComplete,
     isActivable: isComplete,
-    missing,
     reason: isComplete
       ? ""
       : `Add ${formatStatusFieldList(missing)} to activate this proxy.`,

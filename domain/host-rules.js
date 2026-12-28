@@ -194,7 +194,6 @@ export function getHostRuleStatus(rule) {
   const enabled = normalizeHostRuleEnabled(rule?.enabled);
   const isComplete = rule.patterns.length > 0;
   return {
-    status: isComplete ? "complete" : "incomplete",
     isComplete,
     isActivable: enabled && isComplete,
     reason: isComplete
