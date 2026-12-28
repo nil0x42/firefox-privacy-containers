@@ -931,21 +931,13 @@ test("preserves missing proxy references as blocking assignments", () => {
       },
     },
   });
-  const assignment = Proxies.resolveProxyAssignment(
-    config,
-    "firefox-container-1",
-  );
-
-  assert.strictEqual(
-    Proxies.getAssignedProxyId(config, "firefox-container-1"),
-    "missing-proxy",
-  );
-  assert.strictEqual(assignment.status, "invalid-reference");
-  assert.strictEqual(assignment.isBlocking, true);
-  assert.strictEqual(
-    Proxies.getEffectiveProxy(config, "firefox-container-1"),
-    null,
-  );
+  const runtime = Proxies.compileProxyRuntime(config);
+  const cookieStoreId = "firefox-container-1";
+  assert.equal(Proxies.getAssignedProxyId(config, cookieStoreId), "missing-proxy");
+  const plan = runtime.planByContainerId[cookieStoreId];
+  assert.equal(plan.issue, Proxies.MISSING_PROXY_ISSUE);
+  assert.equal(plan.requestInfo, undefined);
+  assert.equal(Proxies.resolveCompiledProxyRoute(runtime, { cookieStoreId }).kind, "blocked");
 });
 
 test("parses valid multiline headers", () => {

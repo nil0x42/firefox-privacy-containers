@@ -601,7 +601,6 @@ export function compileHostRuleRuntime(config) {
     exactPlanIndexByHost: new Map(),
     suffixWildcardPatternTrieRoot: createWildcardPatternTrieNode(),
     fallbackWildcardPatternEntries: [],
-    hasAnyRules: config.hostRules.length > 0,
     hasAnyEnabledRules: false,
   };
 

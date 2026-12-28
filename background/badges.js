@@ -9,9 +9,9 @@ export function createBadgeManager(deps) {
     const action = browser.action;
 
     function getBadgeTextForCookieStoreId(cookieStoreId, runtime = state.runtime.proxyRuntime) {
-      const id = getEffectiveCookieStoreId(cookieStoreId);
-      if (runtime.invalidAssignmentByContainerId[id]) return "!";
-      return runtime.planByContainerId[id] ? "P" : "";
+      const plan = runtime.planByContainerId[getEffectiveCookieStoreId(cookieStoreId)];
+      if (!plan) return "";
+      return plan.issue ? "!" : "P";
     }
 
     async function setBadgeText(tabId, text) {
@@ -65,13 +65,8 @@ export function createBadgeManager(deps) {
 
     function updateChangedBadges(previous) {
       const next = state.runtime.proxyRuntime;
-      const ids = new Set([
-        ...previous.proxiedContainerIds,
-        ...previous.blockedContainerIds,
-        ...next.proxiedContainerIds,
-        ...next.blockedContainerIds,
-      ]);
-      return updateBadgesForContainers([...ids].filter((id) =>
+      const ids = [...state.tabIdsByCookieStoreId.keys()];
+      return updateBadgesForContainers(ids.filter((id) =>
         getBadgeTextForCookieStoreId(id, previous) !== getBadgeTextForCookieStoreId(id, next),
       ));
     }

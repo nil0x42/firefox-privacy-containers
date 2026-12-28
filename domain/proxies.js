@@ -244,75 +244,13 @@ function normalizeProxyBypass(value, legacy) {
   };
 }
 
-function getProxyById(config, proxyId) {
-  if (!proxyId) {
-    return null;
-  }
-
-  const proxies = config && Array.isArray(config.proxies) ? config.proxies : [];
-  return proxies.find((proxy) => proxy.id === proxyId) || null;
-}
+export const MISSING_PROXY_ISSUE =
+  "This container still references a proxy that no longer exists. Requests are blocked until you remove or replace it.";
+export const DRAFT_PROXY_ISSUE =
+  "This container is assigned to a draft proxy. Requests are blocked until that proxy is completed or removed.";
 
 export function getAssignedProxyId(config, cookieStoreId) {
   return normalizeProxyId(config?.containerSettings?.[cookieStoreId]?.proxyId);
-}
-
-export function resolveProxyAssignment(config, cookieStoreId) {
-  const proxyId = getAssignedProxyId(config, cookieStoreId);
-  if (!proxyId) {
-    return {
-      status: "absent",
-      proxyId: "",
-      proxy: null,
-      proxyStatus: null,
-      isBlocking: false,
-      displayName: "Direct",
-      reason: "",
-    };
-  }
-
-  const proxy = getProxyById(config, proxyId);
-  if (!proxy) {
-    return {
-      status: "invalid-reference",
-      proxyId,
-      proxy: null,
-      proxyStatus: null,
-      isBlocking: true,
-      displayName: proxyId,
-      reason:
-        "This container still references a proxy that no longer exists. Requests are blocked until you remove or replace it.",
-    };
-  }
-
-  const proxyStatus = getProxyStatus(proxy);
-  if (!proxyStatus.isActivable) {
-    return {
-      status: "invalid-reference",
-      proxyId,
-      proxy,
-      proxyStatus,
-      isBlocking: true,
-      displayName: getProxyDisplayName(proxy),
-      reason:
-        "This container is assigned to a draft proxy. Requests are blocked until that proxy is completed or removed.",
-    };
-  }
-
-  return {
-    status: "valid",
-    proxyId,
-    proxy,
-    proxyStatus,
-    isBlocking: false,
-    displayName: getProxyDisplayName(proxy),
-    reason: "",
-  };
-}
-
-export function getEffectiveProxy(config, cookieStoreId) {
-  const assignment = resolveProxyAssignment(config, cookieStoreId);
-  return assignment.status === "valid" ? assignment.proxy : null;
 }
 
 export function supportsProxyAuth(proxy) {
@@ -385,9 +323,8 @@ export function compileBypassMatcher({ customHostsEnabled, customHosts, optionsM
 }
 
 export function compileProxyPlan(proxy) {
-  if (!isUsableProxy(proxy)) {
-    return null;
-  }
+  const requestInfo = asProxyRequestInfo(proxy);
+  if (!requestInfo) return null;
 
   const bypassMatcher = compileBypassMatcher(proxy.bypass);
   const authCredentials =
@@ -400,10 +337,11 @@ export function compileProxyPlan(proxy) {
 
   return {
     proxyId: proxy.id,
+    displayName: getProxyDisplayName(proxy),
     type: proxy.type,
     host: proxy.host,
     port: proxy.port,
-    requestInfo: asProxyRequestInfo(proxy),
+    requestInfo,
     bypassMatcher,
     doNotProxyLocal: proxy.doNotProxyLocal,
     authCredentials,
@@ -412,51 +350,23 @@ export function compileProxyPlan(proxy) {
 }
 
 export function compileProxyRuntime(config) {
-  const compiledProxyPlanByProxyId = new Map();
-  const proxyRuntime = {
-    planByContainerId: {},
-    invalidAssignmentByContainerId: {},
-    proxiedContainerIds: [],
-    blockedContainerIds: [],
-    hasAnyAssignments: false,
-    hasAnyInvalidAssignments: false,
-    hasAnyAuthAssignments: false,
-  };
-  let hasAnyAuthProxyAssignments = false;
+  const planByContainerId = Object.create(null);
+  const proxies = new Map(config.proxies.map((proxy) => [proxy.id, proxy]));
+  const assignments = Map.groupBy(Object.keys(config.containerSettings), (id) =>
+    config.containerSettings[id].proxyId);
 
-  Object.keys(config.containerSettings).forEach((cookieStoreId) => {
-    const assignment = resolveProxyAssignment(config, cookieStoreId);
-    const proxy = assignment.proxy;
-
-    if (assignment.status === "valid" && proxy) {
-      if (!compiledProxyPlanByProxyId.has(proxy.id)) {
-        compiledProxyPlanByProxyId.set(proxy.id, compileProxyPlan(proxy));
-      }
-
-      const proxyPlan = compiledProxyPlanByProxyId.get(proxy.id);
-      if (proxyPlan) {
-        proxyRuntime.planByContainerId[cookieStoreId] = proxyPlan;
-        proxyRuntime.proxiedContainerIds.push(cookieStoreId);
-
-        if (proxyPlan.authCredentials) {
-          hasAnyAuthProxyAssignments = true;
-        }
-      }
-    } else if (assignment.status === "invalid-reference") {
-      proxyRuntime.invalidAssignmentByContainerId[cookieStoreId] = {
-        proxyId: assignment.proxyId,
-        displayName: assignment.displayName,
-        reason: assignment.reason,
-      };
-      proxyRuntime.blockedContainerIds.push(cookieStoreId);
-    }
-  });
-
-  proxyRuntime.hasAnyAssignments = proxyRuntime.proxiedContainerIds.length > 0;
-  proxyRuntime.hasAnyInvalidAssignments =
-    proxyRuntime.blockedContainerIds.length > 0;
-  proxyRuntime.hasAnyAuthAssignments = hasAnyAuthProxyAssignments;
-  return proxyRuntime;
+  for (const [proxyId, ids] of assignments) {
+    if (!proxyId) continue;
+    const proxy = proxies.get(proxyId);
+    // An invalid assignment still has a plan. Only unassigned containers go direct.
+    const plan = compileProxyPlan(proxy) || {
+      proxyId: proxy?.id,
+      displayName: proxy ? getProxyDisplayName(proxy) : proxyId,
+      issue: proxy ? DRAFT_PROXY_ISSUE : MISSING_PROXY_ISSUE,
+    };
+    for (const id of ids) planByContainerId[id] = plan;
+  }
+  return { planByContainerId };
 }
 
 export function resolveCompiledProxyRoute(proxyRuntime, context) {
@@ -464,18 +374,13 @@ export function resolveCompiledProxyRoute(proxyRuntime, context) {
     return { kind: "blocked", context, reason: "missing-container" };
   }
 
-  if (
-    Object.prototype.hasOwnProperty.call(
-      proxyRuntime.invalidAssignmentByContainerId,
-      context.cookieStoreId,
-    )
-  ) {
-    return { kind: "blocked", context, reason: "invalid-proxy" };
-  }
-
   const plan = proxyRuntime.planByContainerId[context.cookieStoreId];
   if (!plan) {
     return { kind: "direct", context, reason: "unassigned" };
+  }
+
+  if (plan.issue) {
+    return { kind: "blocked", context, reason: "invalid-proxy" };
   }
 
   if (!plan.requiresRequestTarget) {

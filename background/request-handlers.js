@@ -1,5 +1,5 @@
 import { getHostRuleDecisionForNormalizedHost } from "../domain/host-rules.js";
-import { getProxyTypeLabel, resolveCompiledProxyRoute, resolveProxyAssignment } from "../domain/proxies.js";
+import { getProxyTypeLabel, resolveCompiledProxyRoute } from "../domain/proxies.js";
 import {
   ensureRequestTarget,
   getEffectiveCookieStoreId,
@@ -65,17 +65,18 @@ export function createRequestHandlers(deps) {
       const decision = getHostRuleDecisionForNormalizedHost(
         state.runtime.hostRuleRuntime, context.normalizedHost, id,
       );
-      const { proxy, displayName, reason: issue } = resolveProxyAssignment(state.config, id);
+      const plan = state.runtime.proxyRuntime.planByContainerId[id];
 
       // Send only the fields displayed in the popup. The routing plans and
       // other containers' settings stay in the background page.
       return {
         container: containerCache.getContainerDescriptor(id),
         route: {
-          kind, reason, issue,
-          proxyId: proxy?.id,
-          displayName,
-          endpoint: proxy && !issue ? `${getProxyTypeLabel(proxy.type)} · ${proxy.host}:${proxy.port}` : "",
+          kind, reason,
+          issue: plan?.issue || "",
+          proxyId: plan?.proxyId,
+          displayName: plan?.displayName || "Direct",
+          endpoint: plan?.requestInfo ? `${getProxyTypeLabel(plan.type)} · ${plan.host}:${plan.port}` : "",
         },
         hostDecision: decision && {
           ruleId: decision.ruleId, ruleName: decision.ruleName, decision: decision.decision,

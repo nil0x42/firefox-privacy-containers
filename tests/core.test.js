@@ -1633,7 +1633,6 @@ test("applies first matching host rule and ignores disabled cards at runtime", (
     "firefox-container-9",
   );
 
-  assert.strictEqual(runtime.hostRuleRuntime.hasAnyRules, true);
   assert.strictEqual(runtime.hostRuleRuntime.hasAnyEnabledRules, true);
   assert.strictEqual(runtime.hostRuleRuntime.orderedHostRulePlans.length, 2);
   assert.strictEqual(allowed.ruleId, "rule-1");

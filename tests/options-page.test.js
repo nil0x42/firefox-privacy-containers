@@ -38,6 +38,7 @@ test("initializes the options page from Firefox-owned state", async () => {
     }],
     containerSettings: {
       "firefox-container-1": { proxyId: "proxy-1" },
+      "firefox-default": { proxyId: "missing" },
     },
     hostRules: [{
       id: "host-rule-1",
@@ -197,6 +198,12 @@ test("initializes the options page from Firefox-owned state", async () => {
 
     const getTabButton = (title) => [...documentValue.querySelectorAll(".tab-button")]
       .find((button) => button.textContent.includes(title));
+    const defaultCard = documentValue.getElementById("containers:firefox-default");
+    assert.match(defaultCard.textContent, /Proxy blocked/);
+    defaultCard.querySelector(".container-proxy-trigger").click();
+    defaultCard.querySelector(".container-proxy-option.is-direct").click();
+    assert.doesNotMatch(defaultCard.textContent, /Proxy blocked|still references a proxy/);
+    await setImmediate();
     const nameInput = documentValue.querySelector(".container-card .card-title-input:not(:disabled)");
     nameInput.value = "Work team";
     nameInput.oninput();

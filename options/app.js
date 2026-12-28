@@ -2040,10 +2040,9 @@ function createContainerCard(
     slotEntry.color ||= state.colorChoices[0]?.color || "";
   }
   const setting = Config.getContainerSetting(state.config, slotEntry.cookieStoreId);
-  const proxyAssignment = Proxies.resolveProxyAssignment(
-    state.config,
-    slotEntry.cookieStoreId,
-  );
+  const choice = proxyChoices.get(setting.proxyId);
+  const proxyIssue = choice?.selectable ? ""
+    : choice ? Proxies.DRAFT_PROXY_ISSUE : Proxies.MISSING_PROXY_ISSUE;
   const isAmbiguous = ambiguousContainerIds.has(slotEntry.cookieStoreId);
   const card = element("article", "editor-card container-card");
   card.id = `containers:${slotEntry.cookieStoreId}`;
@@ -2081,9 +2080,8 @@ function createContainerCard(
   }
 
   headerActions.appendChild(createCardKindBadge("Container"));
-  if (proxyAssignment.status === "invalid-reference") {
-    headerActions.appendChild(createStatusBadge("Proxy blocked", "invalid"));
-  }
+  const proxyBadge = proxyIssue ? createStatusBadge("Proxy blocked", "invalid") : null;
+  if (proxyBadge) headerActions.append(proxyBadge);
 
   if (!isDefault) {
     appendCollectionMoveActions(headerActions, {
@@ -2119,9 +2117,9 @@ function createContainerCard(
 
   card.appendChild(header);
 
-  const proxyWarning = proxyAssignment.status === "invalid-reference"
-    ? createStatusNote(proxyAssignment.reason, "invalid", false) : null;
+  const proxyWarning = proxyIssue ? createStatusNote(proxyIssue, "invalid", false) : null;
   const proxyPicker = createProxyPicker(proxyChoices, setting.proxyId, (nextProxyId) => {
+    proxyBadge?.remove();
     proxyWarning?.remove();
     const nextSetting = ensureContainerSetting(slotEntry.cookieStoreId);
     nextSetting.proxyId = nextProxyId;

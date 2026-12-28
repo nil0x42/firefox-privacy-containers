@@ -902,10 +902,9 @@ test("blocks requests when a container references an invalid proxy", () => {
     });
     ctx.background.rebuildRuntime();
 
-    assert.strictEqual(
-      ctx.background.state.runtime.proxyRuntime.hasAnyInvalidAssignments,
-      true,
-    );
+    const plan = ctx.background.state.runtime.proxyRuntime.planByContainerId["firefox-container-1"];
+    assert.match(plan.issue, /draft proxy/);
+    assert.equal(plan.requestInfo, undefined);
     const proxyResult = ctx.background.setProxy({
       url: "https://example.com/",
       method: "GET",
@@ -1529,6 +1528,24 @@ test("config saves recompile only the affected routing settings", async () => {
   } finally {
     ctx.cleanup();
   }
+});
+
+test("containers assigned to the same proxy share one routing plan", () => {
+  const config = Config.normalizeConfig({
+    proxies: [{ id: "p", type: "http", host: "localhost", port: 8080 }],
+    containerSettings: {
+      work: { proxyId: "p" },
+      personal: { proxyId: "p" },
+      direct: { pwnFoxColorEnabled: true },
+      broken: { proxyId: "missing" },
+    },
+  });
+  const { planByContainerId: plans } = compileRuntime(config).proxyRuntime;
+  assert.ok(plans.work.requestInfo);
+  assert.equal(plans.work, plans.personal);
+  assert.equal(plans.direct, undefined);
+  assert.match(plans.broken.issue, /no longer exists/);
+  assert.equal(plans.broken.requestInfo, undefined);
 });
 
 test("badges follow a proxy becoming incomplete, usable again and unassigned", async () => {
@@ -2617,11 +2634,7 @@ test("compiles runtime state for proxies, headers and PwnFox", () => {
     },
   }), new Map([["firefox-container-1", { color: "toolbar" }]]));
 
-  assert.strictEqual(runtime.proxyRuntime.hasAnyAssignments, true);
-  assert.strictEqual(runtime.proxyRuntime.hasAnyAuthAssignments, true);
-  assert.deepStrictEqual(runtime.proxyRuntime.proxiedContainerIds, [
-    "firefox-container-1",
-  ]);
+  assert.deepEqual(Object.keys(runtime.proxyRuntime.planByContainerId), ["firefox-container-1"]);
   assert.deepStrictEqual(
     runtime.proxyRuntime.planByContainerId["firefox-container-1"].requestInfo,
     { type: "http", host: "127.0.0.1", port: 8080 },
@@ -2677,7 +2690,6 @@ test("does not mark proxy auth active without credentials", () => {
     },
   }));
 
-  assert.strictEqual(runtime.proxyRuntime.hasAnyAuthAssignments, false);
   assert.strictEqual(
     runtime.proxyRuntime.planByContainerId["firefox-container-1"].authCredentials,
     null,
@@ -2743,23 +2755,17 @@ test("blocks containers assigned to incomplete proxies at runtime", () => {
     },
   }));
 
-  assert.strictEqual(runtime.proxyRuntime.hasAnyAssignments, false);
-  assert.strictEqual(runtime.proxyRuntime.hasAnyInvalidAssignments, true);
-  assert.deepStrictEqual(runtime.proxyRuntime.proxiedContainerIds, []);
-  assert.deepStrictEqual(runtime.proxyRuntime.blockedContainerIds, [
-    "firefox-container-1",
-  ]);
   assert.deepStrictEqual(
-    runtime.proxyRuntime.invalidAssignmentByContainerId["firefox-container-1"],
+    runtime.proxyRuntime.planByContainerId["firefox-container-1"],
     {
       proxyId: "proxy-1",
       displayName: "http://:8080",
-      reason:
+      issue:
         "This container is assigned to a draft proxy. Requests are blocked until that proxy is completed or removed.",
     },
   );
   assert.strictEqual(
-    runtime.proxyRuntime.planByContainerId["firefox-container-1"],
+    runtime.proxyRuntime.planByContainerId["firefox-container-1"].requestInfo,
     undefined,
   );
 });
