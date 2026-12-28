@@ -1,5 +1,6 @@
 import { CONFIG_KEY, createDefaultConfig } from "../../domain/config.js";
 import { getConfigBundle, saveConfigBundle } from "../../options/config-client.js";
+import { withContainerStateLock } from "../../options/container-order.js";
 import * as ConfigTransfer from "../../options/config-transfer.js";
 import { getOpenContainerSlotCommandName } from "../../domain/shortcuts.js";
 import { cookieEntry } from "../../domain/cookies.js";
@@ -319,12 +320,24 @@ try {
       input.files = files.files;
       input.dispatchEvent(new view.Event("change"));
     }
-    importFile(data);
-    const replace = await waitFor(() => view.document.querySelector("#decision-dialog[open] .danger"),
-      "replacement confirmation");
-    replace.click();
-    await waitFor(() => !view.document.getElementById("app").inert, "import finished");
     const status = view.document.getElementById("status");
+    const replace = async (beforeClick) => {
+      importFile(data);
+      const button = await waitFor(() => view.document.querySelector("#decision-dialog[open] .danger"),
+        "replacement confirmation");
+      await beforeClick?.();
+      button.click();
+      await waitFor(() => !view.document.getElementById("app").inert, "import finished");
+    };
+    const before = await getConfigBundle();
+    await replace(() => withContainerStateLock(() =>
+      browser.contextualIdentities.update(user.cookieStoreId, { name: "Changed during confirmation" })));
+    equal(status.className, "error", status.textContent);
+    equal((await getConfigBundle()).meta.revision, before.meta.revision, "stale import stopped");
+    equal((await browser.contextualIdentities.get(user.cookieStoreId)).name,
+      "Changed during confirmation", "concurrent edit kept");
+
+    await replace();
     equal(status.className, "ok", status.textContent);
     const live = await browser.contextualIdentities.query({});
     equal(live.length, 1, "old containers removed");

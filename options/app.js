@@ -2,8 +2,6 @@ import * as Config from "../domain/config.js";
 import { headersToMultilineText, parseHeaderLines } from "../domain/headers.js";
 import * as HostRules from "../domain/host-rules.js";
 import * as Proxies from "../domain/proxies.js";
-import { clone } from "../domain/values.js";
-import * as ConfigTransfer from "./config-transfer.js";
 import * as IdentityChoices from "./contextual-identities.js";
 import {
   getConfigBundle,
@@ -12,16 +10,11 @@ import {
 } from "./config-client.js";
 import * as OptionsUi from "../domain/ui-state.js";
 import * as Container from "../domain/containers.js";
-import { notifyBackgroundContainersChanged, reorderContainer, withContainerStateLock } from "./container-order.js";
-import {
-  applySameProfileContainers,
-  getContainerStateFingerprint,
-  recoverPendingImport,
-  replaceContainersFromImport,
-} from "./container-import.js";
-import { getCommandConflictLabel, importShortcutSnapshot, onShortcutChange } from "./shortcut-assignments.js";
+import { reorderContainer, withContainerStateLock } from "./container-order.js";
+import { recoverPendingImport } from "./container-import.js";
+import { createTransferActions } from "./transfer-actions.js";
+import { onShortcutChange } from "./shortcut-assignments.js";
 import { createShortcutFields } from "./shortcut-fields.js";
-import { createId } from "../domain/ids.js";
 import {
   createConfigDraftController,
   createOptionsState,
@@ -34,7 +27,6 @@ import {
   createInput,
   createPanel,
   element,
-  requestDecision,
   createSelect,
   createTextarea,
 } from "./dom.js";
@@ -87,6 +79,7 @@ const REFRESH_ICON_SVG =
 
 const state = createOptionsState();
 const shortcuts = createShortcutFields(state, setStatus);
+const transfers = createTransferActions({ state, flushPendingChanges, refresh: refreshOptions, setStatus });
 let siteData = null;
 
 function getOptionsAppRoot() {
@@ -1016,385 +1009,14 @@ async function refreshState() {
   state.commands = commands;
 }
 
-function getTransferValidationOptions() {
-  return {
-    supportedColors: state.colorChoices.map((choice) => choice.color),
-    supportedIcons: state.iconChoices.map((choice) => choice.icon),
-    commandNames: state.commands.map((command) => command.name),
-  };
-}
-
-function getShortcutStateFingerprint(commands) {
-  return JSON.stringify(
-    (commands || [])
-      .map(({ name, shortcut }) => ({ name, shortcut: shortcut || "" }))
-      .sort((left, right) => left.name.localeCompare(right.name)),
-  );
-}
-
-async function initializeTransferMetadata() {
-  const [stored, platform] = await Promise.all([
-    browser.storage.local.get(ConfigTransfer.INSTANCE_KEY),
-    browser.runtime.getPlatformInfo(),
-  ]);
-  state.transferPlatform = platform.os;
-  state.transferInstanceId = stored[ConfigTransfer.INSTANCE_KEY] || "";
-  if (!state.transferInstanceId) {
-    state.transferInstanceId = createId("instance");
-    await browser.storage.local.set({
-      [ConfigTransfer.INSTANCE_KEY]: state.transferInstanceId,
-    });
-  }
-}
-
-function syncTransferActionState() {
-  document
-    .querySelectorAll("#config-transfer-actions button")
-    .forEach((button) => {
-      button.disabled = state.transferBusy;
-    });
-}
-
-function setTransferBusy(busy) {
-  state.transferBusy = Boolean(busy);
-  document.querySelector(".sticky-header-surface")?.toggleAttribute(
-    "inert",
-    state.transferBusy,
-  );
-  document.getElementById("app")?.toggleAttribute("inert", state.transferBusy);
-  syncTransferActionState();
+async function refreshOptions() {
+  await refreshState();
+  await render();
 }
 
 async function flushPendingChanges() {
   await flushPendingIdentitySaves();
   await flushConfigSave();
-}
-
-function getCurrentTransferSnapshot() {
-  return {
-    revision: state.revision,
-    containers: state.containers.slice(),
-    containerFingerprint: getContainerStateFingerprint(state.containers),
-    commands: state.commands.slice(),
-    shortcutFingerprint: getShortcutStateFingerprint(state.commands),
-    config: clone(state.config),
-  };
-}
-
-async function assertTransferStateUnchanged(snapshot) {
-  const { meta, containers, commands } = await getOptionsSnapshot();
-  if (
-    meta.revision !== snapshot.revision ||
-    getContainerStateFingerprint(containers) !== snapshot.containerFingerprint ||
-    getShortcutStateFingerprint(commands) !== snapshot.shortcutFingerprint
-  ) {
-    throw new Error(
-      "Firefox containers, configuration, or shortcuts changed during the operation. Please try again.",
-    );
-  }
-}
-
-async function captureStableTransferSnapshot() {
-  await refreshState();
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const snapshot = getCurrentTransferSnapshot();
-    try {
-      await assertTransferStateUnchanged(snapshot);
-      return snapshot;
-    } catch (error) {
-      if (attempt) {
-        throw error;
-      }
-      await refreshState();
-    }
-  }
-  throw new Error("Could not capture a stable Firefox configuration.");
-}
-
-async function finalizeImportedState() {
-  const warnings = [];
-  try {
-    await notifyBackgroundContainersChanged();
-  } catch (_) {
-    warnings.push("Background shortcuts could not be refreshed immediately");
-  }
-  try {
-    await refreshState();
-    await render();
-  } catch (_) {
-    warnings.push("The options view could not refresh; reload this page");
-  }
-  return warnings;
-}
-
-async function chooseMismatchImport(match) {
-  const difference = match.differences.length
-    ? `Differences: ${match.differences.join(", ")}.`
-    : "The imported containers do not match Firefox.";
-  return requestDecision({
-    title: "Imported containers differ from Firefox",
-    messages: [
-      difference,
-      "Import shared settings only to keep Firefox containers, local shortcuts, and container data. Container assignments are omitted and imported Host Rules remain disabled.",
-      "Replacing containers closes their tabs, deletes cookies, sessions and site storage, and may break container mappings used by other extensions.",
-    ],
-    actions: [
-      { value: "cancel", label: "Cancel" },
-      { value: "unlinked", label: "Import shared settings only" },
-      {
-        value: "replace",
-        label: "Replace Firefox containers",
-        className: "danger",
-      },
-    ],
-  });
-}
-
-async function chooseShortcutImportMode(imported) {
-  const incompatible = ConfigTransfer.getIncompatibleShortcutNames(
-    imported.shortcuts,
-    imported.sourcePlatform,
-    state.transferPlatform,
-  );
-  if (!incompatible.length) {
-    return "import";
-  }
-  const decision = await requestDecision({
-    title: "Shortcuts are not compatible",
-    messages: [
-      "Some shortcuts from this file are not compatible with this operating system. You can import the configuration without changing local shortcuts.",
-    ],
-    actions: [
-      { value: "cancel", label: "Cancel" },
-      { value: "skip", label: "Import without shortcuts", className: "primary" },
-    ],
-  });
-  return decision === "skip" ? "skip" : "cancel";
-}
-
-function getShortcutFailureMessage(result) {
-  if (!result?.failedNames?.length) {
-    return "";
-  }
-  const labels = result.failedNames.map((name) =>
-    getCommandConflictLabel(name, state.commands, state.containers),
-  );
-  const restoreNote = result.restoreFailedNames.length
-    ? " Some previous shortcuts could not be restored."
-    : "";
-  return `${labels.length} shortcut${labels.length === 1 ? "" : "s"} could not be applied and were skipped: ${labels.join(", ")}.${restoreNote}`;
-}
-
-async function importConfigurationDocument(imported) {
-  const snapshot = await captureStableTransferSnapshot();
-  const match = ConfigTransfer.analyzeContainerMatch(
-    imported.containers,
-    snapshot.containers,
-    imported.sourceInstanceId,
-    state.transferInstanceId,
-  );
-  const action =
-    match.mode === "mismatch" ? await chooseMismatchImport(match) : match.mode;
-  if (action === "cancel") {
-    return { cancelled: true };
-  }
-
-  if (action === "unlinked") {
-    await assertTransferStateUnchanged(snapshot);
-    await saveConfigBundle(snapshot.revision, ConfigTransfer.prepareUnlinkedConfig(imported.config));
-    const warnings = await finalizeImportedState();
-    return {
-      cancelled: false,
-      message: warnings.length
-        ? `Shared settings imported. Container assignments and shortcuts were kept local; imported Host Rules remain disabled. ${warnings.join(". ")}.`
-        : "Shared settings imported. Container assignments and shortcuts were kept local; imported Host Rules remain disabled.",
-      error: warnings.length > 0,
-    };
-  }
-
-  const shortcutMode = await chooseShortcutImportMode(imported);
-  if (shortcutMode === "cancel") {
-    return { cancelled: true };
-  }
-  await assertTransferStateUnchanged(snapshot);
-  const shortcuts = shortcutMode === "skip" ? null : imported.shortcuts;
-  let shortcutResult;
-  let cleanupPending = false;
-  let cleanupAbandoned = false;
-
-  if (action === "replace" || action === "empty") {
-    const replacement = await replaceContainersFromImport(
-      imported,
-      snapshot,
-      shortcuts,
-      state.transferPlatform,
-    );
-    shortcutResult = replacement.shortcutResult;
-    cleanupAbandoned = replacement.action === "abandon";
-    cleanupPending = !replacement.complete;
-  } else {
-    let rollbackContainers = null;
-    try {
-      let config = imported.config;
-      if (action === "same-profile") {
-        rollbackContainers = await applySameProfileContainers(
-          imported.containers,
-          snapshot.containers,
-        );
-      } else {
-        const idMap = ConfigTransfer.createContainerIdMap(imported.containers, snapshot.containers);
-        config = ConfigTransfer.remapConfig(config, idMap);
-      }
-      await saveConfigBundle(snapshot.revision, config);
-    } catch (error) {
-      await rollbackContainers?.();
-      throw error;
-    }
-    if (shortcuts) {
-      shortcutResult = await importShortcutSnapshot(shortcuts, state.transferPlatform);
-    }
-  }
-
-  const warnings = await finalizeImportedState();
-  const shortcutWarning = getShortcutFailureMessage(shortcutResult);
-  if (shortcutWarning) {
-    warnings.push(shortcutWarning);
-  }
-  if (shortcutMode === "skip") {
-    warnings.push("Local shortcuts were left unchanged");
-  }
-  if (cleanupPending) {
-    warnings.push(
-      "Some previous Firefox containers remain; reopen this page to resume safe cleanup",
-    );
-  }
-  if (cleanupAbandoned) {
-    warnings.push(
-      "The configuration changed concurrently, so previous containers were kept for safety",
-    );
-  }
-  return {
-    cancelled: false,
-    message: warnings.length
-      ? `Configuration imported. ${warnings.join(". ")}.`
-      : action === "same-profile"
-      ? "Configuration imported; existing Firefox containers were updated in place."
-      : "Configuration imported successfully.",
-    error: cleanupPending || cleanupAbandoned,
-  };
-}
-
-function showImportRecovery(result) {
-  if (!result.complete) {
-    const message = result.action === "ambiguous"
-      ? "An interrupted import needs attention. Firefox could not confirm which containers to keep."
-      : "An interrupted import still has cleanup pending. Reopen this page to retry.";
-    setStatus(message, true);
-    return;
-  }
-  const shortcutWarning = getShortcutFailureMessage(result.shortcutResult);
-  const message = result.action === "rollback"
-    ? "Interrupted import rolled back safely."
-    : result.action === "abandon"
-    ? "Interrupted cleanup stopped. The previous containers were kept."
-    : "Interrupted import completed safely.";
-  setStatus(shortcutWarning ? `${message} ${shortcutWarning}` : message, result.action === "abandon");
-}
-
-function downloadConfiguration(documentValue) {
-  const blob = new Blob([`${JSON.stringify(documentValue, null, 2)}\n`], {
-    type: "application/json",
-  });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `privacy-containers-config-${new Date()
-    .toISOString()
-    .slice(0, 10)}.json`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
-}
-
-async function exportConfiguration() {
-  setStatus("Preparing export...", false);
-  const snapshot = await captureStableTransferSnapshot();
-  const documentValue = ConfigTransfer.createExportDocument(
-    snapshot.config,
-    snapshot.containers,
-    snapshot.commands,
-    undefined,
-    {
-      sourceInstanceId: state.transferInstanceId,
-      sourcePlatform: state.transferPlatform,
-    },
-  );
-  const hasCredentials = ConfigTransfer.hasProxyCredentials(documentValue.config);
-  if (hasCredentials) {
-    const decision = await requestDecision({
-      title: "Export configuration?",
-      messages: [
-        "The JSON file contains proxy credentials in plain text. Store it securely.",
-      ],
-      actions: [
-        { value: "cancel", label: "Cancel" },
-        { value: "export", label: "Export JSON", className: "primary" },
-      ],
-    });
-    if (decision !== "export") {
-      clearStatus();
-      return;
-    }
-  }
-  downloadConfiguration(documentValue);
-  setStatus(
-    hasCredentials
-      ? "Configuration exported. Keep the JSON file secure."
-      : "Configuration exported.",
-    false,
-  );
-}
-
-async function runConfigurationTransfer(task) {
-  if (state.transferBusy) {
-    return;
-  }
-  setTransferBusy(true);
-  try {
-    await flushPendingChanges();
-    await withContainerStateLock(async () => {
-      await initializeTransferMetadata();
-      await task();
-    });
-  } finally {
-    setTransferBusy(false);
-  }
-}
-
-async function importConfiguration(file) {
-  setStatus("Checking configuration...", false);
-  const imported = ConfigTransfer.parseImportText(
-    await file.text(),
-    getTransferValidationOptions(),
-  );
-  setStatus("Importing configuration...", false);
-  const result = await importConfigurationDocument(imported);
-  if (!result.cancelled) {
-    setStatus(result.message, result.error);
-  } else {
-    clearStatus();
-  }
-}
-
-async function importConfigurationFile(file) {
-  if (!file) {
-    return;
-  }
-  if (file.size > 5 * 1024 * 1024) {
-    throw new Error("The selected configuration file is too large.");
-  }
-  await runConfigurationTransfer(() => importConfiguration(file));
 }
 
 async function cancelPendingIdentitySave(cookieStoreId) {
@@ -1477,8 +1099,7 @@ async function reloadPersistedState() {
 
   discardPendingIdentitySaves();
   discardPendingConfigDraft();
-  await refreshState();
-  await render();
+  await refreshOptions();
   setStatus("Latest configuration loaded.", false);
   return true;
 }
@@ -1509,7 +1130,7 @@ function renderHeaderTools() {
   const exportButton = createIconButton(
     "Export configuration",
     EXPORT_ICON_SVG,
-    () => runConfigurationTransfer(exportConfiguration),
+    transfers.exportConfiguration,
     "icon-button config-transfer-button",
   );
   const importButton = createIconButton(
@@ -1519,7 +1140,6 @@ function renderHeaderTools() {
     "icon-button config-transfer-button",
   );
   actions.replaceChildren(exportButton, importButton);
-  syncTransferActionState();
 }
 
 function renderHeaderPrimaryAction() {
@@ -1728,8 +1348,7 @@ function createContainerCard(
           assertContainerCanBeDeleted(bundle.config, slotEntry);
           await browser.contextualIdentities.remove(slotEntry.cookieStoreId);
         });
-        await refreshState();
-        await render();
+        await refreshOptions();
         setStatus("Container deleted.", false);
       }, "icon-button danger-icon-button"),
     );
@@ -2569,7 +2188,7 @@ function bindEvents() {
     const input = event.currentTarget;
     const file = input.files && input.files[0];
     input.value = "";
-    importConfigurationFile(file).catch((error) => {
+    transfers.importConfiguration(file).catch((error) => {
       setStatus(error.message, true);
     });
   };
@@ -2592,7 +2211,7 @@ async function main() {
     initialTarget && OptionsUi.saveOptionsUi(browser, state),
   ]);
   revealOptionsTarget(initialTarget);
-  if (recovery) showImportRecovery(recovery);
+  if (recovery) transfers.showImportRecovery(recovery);
 }
 
 export {
