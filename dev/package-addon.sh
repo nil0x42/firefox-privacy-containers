@@ -38,7 +38,7 @@ mkdir -p dist
 archive="privacy-containers-${current_version}.xpi"
 archive_path="$root_dir/dist/$archive"
 
-"$root_dir/node_modules/.bin/web-ext" lint --source-dir "$stage_dir"
+"$root_dir/node_modules/.bin/web-ext" lint --warnings-as-errors --source-dir "$stage_dir"
 rm -f -- "$archive_path"
 (
   cd "$stage_dir"

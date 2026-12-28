@@ -7,11 +7,16 @@ on:
 permissions:
   contents: read
 
+env:
+  TEST_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+
 jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TEST_COMMIT }}
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
@@ -30,6 +35,8 @@ jobs:
     name: Firefox ${{ matrix.firefox }} integration
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TEST_COMMIT }}
       - uses: actions/setup-node@v7
         with:
           node-version-file: .node-version
@@ -39,6 +46,9 @@ jobs:
         id: firefox
         with:
           firefox-version: ${{ matrix.firefox }}
-      - run: npm run test:firefox
+      - name: Test the packaged extension
+        run: |
+          test -x "$FIREFOX_BINARY"
+          npm run test:firefox
         env:
           FIREFOX_BINARY: ${{ steps.firefox.outputs.firefox-path }}

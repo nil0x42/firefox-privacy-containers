@@ -88,7 +88,6 @@ async function prepareIntegrationTests() {
   await once(origin, "listening");
   proxy.listen(0, "127.0.0.1");
   await once(proxy, "listening");
-  execFileSync("unzip", ["-q", archive, "-d", stage]);
   await cp(path.join(root, "tests/firefox"), path.join(stage, "tests/firefox"), { recursive: true });
   const testManifest = JSON.parse(await readFile(path.join(stage, "manifest.json")));
   // Pre-grant the optional permission in this disposable profile only.
@@ -109,7 +108,7 @@ async function runFirefox() {
   process.env.TMPDIR = tempDir;
   process.env.MOZ_WEBRENDER = "0";
   const runner = await webExt.cmd.run({
-    sourceDir: smoke ? root : stage,
+    sourceDir: stage,
     firefox: process.env.FIREFOX_BINARY || "firefox",
     args: ["-headless"],
     noInput: true,
@@ -148,6 +147,7 @@ const timeout = setTimeout(() => {
 }, smoke ? 30000 : 90000);
 
 try {
+  execFileSync("unzip", ["-q", archive, "-d", stage]);
   if (!smoke) await prepareIntegrationTests();
   await runFirefox();
 } finally {
