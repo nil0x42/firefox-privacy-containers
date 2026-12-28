@@ -1756,9 +1756,6 @@ function renderTabNav() {
     button.append(copy);
     return button;
   }));
-
-  renderHeaderPrimaryAction();
-  renderHeaderTools();
 }
 
 function createShortcutEntry(label, commandName, helpText) {
@@ -2325,7 +2322,7 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
     "Delete proxy",
     TRASH_ICON_SVG,
     async () => {
-      if (!window.confirm(`Delete proxy "${Proxies.getProxyDisplayName(proxy)}"?`)) {
+      if (!window.confirm(`Delete proxy "${Proxies.getProxyDisplayName(draft)}"?`)) {
         return;
       }
       await commitConfigCollectionMutation({
@@ -2448,8 +2445,13 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
   const statusNote = createStatusNote("", "draft");
   card.appendChild(statusNote);
 
-  function syncProxyStatus(proxyValue) {
+  function syncProxyStatus(proxyValue, previous) {
     const proxyStatus = Proxies.getProxyStatus(proxyValue);
+    if (previous) {
+      const before = Proxies.getProxyStatus(previous);
+      if (before.isActivable !== proxyStatus.isActivable) renderTabNav();
+      else if (before.reason === proxyStatus.reason) return;
+    }
     syncStatusBadgeSlot(
       statusBadgeSlot,
       "Draft",
@@ -2512,13 +2514,11 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
       titleInput.placeholder = displayName;
       if (!titleInput.value) syncCardTitleWidths([titleInput]);
     }
-    syncProxyStatus(nextProxy);
-    const proxyIndex = state.config.proxies.findIndex(
-      (entry) => entry.id === proxy.id,
-    );
-    if (proxyIndex !== -1) {
-      state.config.proxies[proxyIndex] = nextProxy;
-    }
+    const proxyIndex = state.config.proxies.findIndex((entry) => entry.id === proxy.id);
+    if (proxyIndex < 0) return;
+    const previous = state.config.proxies[proxyIndex];
+    state.config.proxies[proxyIndex] = nextProxy;
+    syncProxyStatus(nextProxy, previous);
     scheduleConfigSave(delay, "Proxy saved.");
   }
 
@@ -2683,7 +2683,7 @@ function createHostRuleCard(
       "Delete Host Rule",
       TRASH_ICON_SVG,
       async () => {
-        if (!window.confirm(`Delete Host Rule "${rule.name}"?`)) {
+        if (!window.confirm(`Delete Host Rule "${draft.name}"?`)) {
           return;
         }
         await commitConfigCollectionMutation({
@@ -2712,14 +2712,8 @@ function createHostRuleCard(
 
   const modeSegment = element("div", "host-rule-mode-segment");
 
-  const blacklistButton = document.createElement("button");
-  blacklistButton.type = "button";
-  blacklistButton.textContent = "Block by default";
-
-  const whitelistButton = document.createElement("button");
-  whitelistButton.type = "button";
-  whitelistButton.textContent = "Allow by default";
-
+  const blacklistButton = actionButton("Block by default", () => applyDraft({ mode: "blacklist" }));
+  const whitelistButton = actionButton("Allow by default", () => applyDraft({ mode: "whitelist" }));
   modeSegment.appendChild(blacklistButton);
   modeSegment.appendChild(whitelistButton);
   controlsColumn.appendChild(createField("Default action", modeSegment));
@@ -2736,7 +2730,7 @@ function createHostRuleCard(
 
   const exceptionsSection = element("div", "host-rule-exceptions");
 
-  let draft = clone(rule);
+  let draft = rule;
   const picker = createTokenPicker({
     choices: containerChoices,
     selected: draft.exceptions,
@@ -2746,13 +2740,7 @@ function createHostRuleCard(
       ...entry,
       href: entry.missing ? "" : getOptionsTargetUrl("containers", entry.cookieStoreId),
     }),
-    onChange: (ids) => {
-      const previous = draft.exceptions;
-      draft.exceptions = HostRules.normalizeHostRuleExceptions(ids);
-      if (applyDraft(0, "Host Rule saved.")) return true;
-      draft.exceptions = previous;
-      return false;
-    },
+    onChange: (exceptions) => applyDraft({ exceptions }),
   });
   exceptionsSection.appendChild(picker.root);
 
@@ -2785,6 +2773,8 @@ function createHostRuleCard(
     whitelistButton.className = !isBlacklist
       ? "host-rule-mode-button active"
       : "host-rule-mode-button";
+    blacklistButton.setAttribute("aria-pressed", String(isBlacklist));
+    whitelistButton.setAttribute("aria-pressed", String(!isBlacklist));
     summary.root.classList.toggle("is-blacklist", isBlacklist);
     summary.root.classList.toggle("is-whitelist", !isBlacklist);
     summaryPrefix.textContent = "Matching hosts are ";
@@ -2797,12 +2787,8 @@ function createHostRuleCard(
 
   function syncCardState() {
     const hasMissing = draft.exceptions.some((id) => !containerChoices.has(id));
-    const isDisabled = !enabledToggle.checked;
-    const ruleStatus = HostRules.getHostRuleStatus({
-      ...draft,
-      enabled: enabledToggle.checked,
-      patterns: HostRules.normalizeHostRulePatterns(patternsTextarea.value),
-    });
+    const isDisabled = !draft.enabled;
+    const ruleStatus = HostRules.getHostRuleStatus(draft);
     card.classList.toggle("is-blacklist", draft.mode === "blacklist");
     card.classList.toggle("is-whitelist", draft.mode === "whitelist");
     card.classList.toggle("is-disabled", isDisabled);
@@ -2832,92 +2818,45 @@ function createHostRuleCard(
     if (isDisabled) picker.close();
   }
 
-  function showValidationError(messages) {
-    error.hidden = false;
-    error.textContent = Array.isArray(messages)
-      ? messages.join(" ")
-      : String(messages || "");
-  }
+  function applyDraft(change, delay = 0) {
+    const parsed = HostRules.parseHostPatternLines(patternsTextarea.value);
+    const targetIndex = state.config.hostRules.findIndex((entry) => entry.id === rule.id);
+    if (!parsed.valid || targetIndex < 0) {
+      error.hidden = false;
+      error.textContent = parsed.valid ? "This Host Rule no longer exists." : formatHeaderErrors(parsed.errors);
+      return false;
+    }
 
-  function clearValidationError() {
     error.hidden = true;
-    error.textContent = "";
-  }
+    const previous = draft;
+    draft = {
+      ...previous,
+      ...change,
+      name: HostRules.normalizeHostRuleName(nameInput.value),
+      patterns: parsed.patterns,
+    };
+    state.config.hostRules[targetIndex] = draft;
+    scheduleConfigSave(delay, "Host Rule saved.");
 
-  function applyDraft(delay, message) {
-    const parsedPatterns = HostRules.parseHostPatternLines(patternsTextarea.value);
-    if (!parsedPatterns.valid) {
-      showValidationError(formatHeaderErrors(parsedPatterns.errors));
-      return false;
+    const statusChanged = previous.enabled !== draft.enabled ||
+      Boolean(previous.patterns.length) !== Boolean(draft.patterns.length);
+    if (statusChanged) renderTabNav();
+    if (statusChanged || previous.mode !== draft.mode || previous.exceptions !== draft.exceptions) {
+      syncFirefoxExternalLinkWarning();
+      syncCardState();
     }
-
-    const nextRule = HostRules.normalizeHostRuleCard(
-      {
-        ...draft,
-        id: rule.id,
-        name: nameInput.value,
-        enabled: enabledToggle.checked,
-        patterns: parsedPatterns.patterns,
-      },
-      rule.id,
-    );
-    const targetIndex = state.config.hostRules.findIndex(
-      (entry) => entry.id === rule.id,
-    );
-    if (targetIndex === -1) {
-      showValidationError(["This Host Rule no longer exists in the current draft."]);
-      return false;
-    }
-
-    clearValidationError();
-    draft = clone(nextRule);
-    state.config.hostRules[targetIndex] = nextRule;
-    scheduleConfigSave(delay, message || "Host Rule saved.");
-    syncFirefoxExternalLinkWarning();
-    syncCardState();
     return true;
   }
 
   nameInput.oninput = () => {
-    draft.name = nameInput.value;
     syncCardTitleWidths([nameInput]);
-    applyDraft(250, "Host Rule saved.");
+    applyDraft({}, 250);
   };
-
-  patternsTextarea.oninput = () => {
-    applyDraft(350, "Host Rule saved.");
-  };
-
+  patternsTextarea.oninput = () => applyDraft({}, 350);
   enabledToggle.onchange = () => {
-    draft.enabled = enabledToggle.checked;
-    if (!applyDraft(0, "Host Rule saved.")) {
-      enabledToggle.checked = !enabledToggle.checked;
-      draft.enabled = enabledToggle.checked;
-      return;
-    }
-
-    syncCardState();
+    if (!applyDraft({ enabled: enabledToggle.checked })) enabledToggle.checked = draft.enabled;
   };
 
-  blacklistButton.onclick = () => {
-    draft.mode = "blacklist";
-    if (!applyDraft(0, "Host Rule saved.")) {
-      return;
-    }
-
-    syncCardState();
-  };
-
-  whitelistButton.onclick = () => {
-    draft.mode = "whitelist";
-    if (!applyDraft(0, "Host Rule saved.")) {
-      return;
-    }
-
-    syncCardState();
-  };
-
-  updateModeButtons();
   syncCardState();
   return card;
 }
@@ -2993,6 +2932,8 @@ function render(target, initialContainers) {
 
 function renderShell() {
   renderTabNav();
+  renderHeaderPrimaryAction();
+  renderHeaderTools();
   syncStatusShell();
 }
 

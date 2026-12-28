@@ -291,8 +291,10 @@ test("initializes the options page from Firefox-owned state", async () => {
     const proxyHostInput = proxyCard.querySelector('input[placeholder="127.0.0.1"]');
     proxyHostInput.value = "";
     proxyHostInput.dispatchEvent(new dom.window.Event("input"));
+    assert.match(getTabButton("Proxies").textContent, /0 active.*1 draft/);
     proxyHostInput.value = "127.0.0.1";
     proxyHostInput.dispatchEvent(new dom.window.Event("input"));
+    assert.match(getTabButton("Proxies").textContent, /1 active$/);
     await new Promise((resolve) => {
       globalThis.setTimeout(resolve, 30);
     });
@@ -343,6 +345,25 @@ test("initializes the options page from Firefox-owned state", async () => {
       ".host-rule-exceptions .host-rule-tag-link",
     );
     const modeButtons = documentValue.querySelectorAll(".host-rule-mode-button");
+    const patterns = documentValue.querySelector(".host-rule-patterns-field textarea");
+    const editPatterns = (value) => {
+      patterns.value = value;
+      patterns.dispatchEvent(new dom.window.Event("input"));
+    };
+    editPatterns("https://example.com");
+    modeButtons[1].click();
+    editPatterns("example.com");
+    assert.equal(modeButtons[0].classList.contains("active"), true, "rejected mode change stays rejected");
+    editPatterns("");
+    assert.match(getTabButton("Host Rules").textContent, /0 active.*1 draft/);
+    editPatterns("example.com");
+    const enabled = documentValue.querySelector(".host-rule-card .switch-toggle-input");
+    enabled.click();
+    assert.equal(patterns.disabled, true);
+    assert.match(getTabButton("Host Rules").textContent, /0 active$/);
+    enabled.click();
+    assert.equal(patterns.disabled, false);
+    assert.match(getTabButton("Host Rules").textContent, /1 active$/);
     modeButtons[1].click();
     modeButtons[0].click();
     assert.strictEqual(exceptionLink.href, proxyContainerLink.href);
