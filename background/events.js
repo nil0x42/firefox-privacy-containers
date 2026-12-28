@@ -36,6 +36,10 @@ export function createEventBinder(deps) {
         ).catch(() => ({ ok: false }));
       }
 
+      if (message.type === "tab:context") {
+        return runWhenReady(() => requestHandlers.getTabContext(message));
+      }
+
       if (message.type === "config:get") {
         return configService.getBundle().then(
           (bundle) => ({ ok: true, bundle }),

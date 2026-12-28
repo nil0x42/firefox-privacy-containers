@@ -1,22 +1,12 @@
-import { compileRuntime } from "../domain/config.js";
-import { getHostRuleDecisionForNormalizedHost } from "../domain/host-rules.js";
-import { buildRequestContext, getEffectiveCookieStoreId } from "../domain/hosts.js";
-import {
-  getProxyTypeLabel,
-  resolveCompiledProxyRoute,
-  resolveProxyAssignment,
-} from "../domain/proxies.js";
 import { getActionableTabValidation } from "../domain/tabs.js";
-import * as Container from "../domain/containers.js";
+import { getContainerTechnicalLabel } from "../domain/containers.js";
 import * as OptionsUi from "../domain/ui-state.js";
-import { getConfigBundle } from "../options/config-client.js";
 import { getCookies } from "../utils/cookies.js";
 import { setSvgIcon as setIcon } from "../ui/icons.js";
 
 const WAND_ICON_SVG =
   '<svg viewBox="0 0 576 512" aria-hidden="true"><path d="M343 39.1C348.8 16.4 381.2 16.4 387 39.1L394.5 68.4C398.2 82.9 409.6 94.3 424.1 98L453.4 105.5C476.1 111.3 476.1 143.7 453.4 149.5L424.1 157C409.6 160.7 398.2 172.1 394.5 186.6L387 215.9C381.2 238.6 348.8 238.6 343 215.9L335.5 186.6C331.8 172.1 320.4 160.7 305.9 157L276.6 149.5C253.9 143.7 253.9 111.3 276.6 105.5L305.9 98C320.4 94.3 331.8 82.9 335.5 68.4L343 39.1zM496 0C504.8 0 512 7.2 512 16L512 64L560 64C568.8 64 576 71.2 576 80C576 88.8 568.8 96 560 96L512 96L512 144C512 152.8 504.8 160 496 160C487.2 160 480 152.8 480 144L480 96L432 96C423.2 96 416 88.8 416 80C416 71.2 423.2 64 432 64L480 64L480 16C480 7.2 487.2 0 496 0zM53.6 377.4L309.5 121.5C318.9 112.1 334.1 112.1 343.4 121.5L390.5 168.6C399.9 178 399.9 193.2 390.5 202.5L134.6 458.4C125.2 467.8 110 467.8 100.7 458.4L53.6 411.3C44.2 401.9 44.2 386.7 53.6 377.4zM19.7 445.3C31.7 433.3 51.1 433.3 63.1 445.3L66.7 448.9C78.7 460.9 78.7 480.3 66.7 492.3L50.3 508.7C42.1 516.9 30.4 521.4 18.8 520.9C8.4 520.4 0 512 0 501.6C-.5 490 4 478.3 12.2 470.1L28.6 453.7 19.7 445.3z" fill="currentColor"/></svg>';
 const state = {
-  context: null,
   isBusy: false,
   tab: null,
 };
@@ -233,75 +223,34 @@ function createContextRow(label, content, detail = "") {
   return row;
 }
 
-function getProxyDetail(proxy) {
-  if (!proxy) {
-    return "";
-  }
+function createRouteContent({ kind, reason, issue, proxyId, displayName }) {
+  const link = proxyId ? createOptionsLink(displayName, "proxies", proxyId) : null;
+  if (kind === "proxy" && link) return link;
 
-  const parts = [getProxyTypeLabel(proxy.type)];
-  if (proxy.host && proxy.port) {
-    parts.push(`${proxy.host}:${proxy.port}`);
-  }
-  return parts.join(" · ");
-}
-
-function createRouteContent(context) {
   const content = document.createElement("span");
-  content.className = `route-value is-${context.route.kind}`;
-  const { assignment, route } = context;
-
-  if (assignment.status === "invalid-reference") {
-    content.append("Blocked — ");
-    if (assignment.proxy) {
-      content.appendChild(
-        createOptionsLink(
-          assignment.displayName,
-          "proxies",
-          assignment.proxyId,
-        ),
-      );
-    } else {
-      content.append("missing proxy");
-    }
-    return content;
+  content.className = `route-value is-${kind}`;
+  if (issue) {
+    content.append("Blocked — ", link || "missing proxy");
+  } else if (kind === "direct" && link) {
+    const bypass = reason === "local-host" ? "local bypass" : "host bypass";
+    content.append(`Direct — ${bypass} via `, link);
+  } else {
+    content.textContent = kind === "blocked" ? "Blocked" : "Direct";
   }
-
-  if (route.kind === "proxy" && assignment.proxy) {
-    return createOptionsLink(
-      assignment.displayName,
-      "proxies",
-      assignment.proxyId,
-    );
-  }
-
-  if (route.kind === "direct" && route.plan && assignment.proxy) {
-    const reason = route.reason === "local-host" ? "local bypass" : "host bypass";
-    content.append(`Direct — ${reason} via `);
-    content.appendChild(
-      createOptionsLink(
-        assignment.displayName,
-        "proxies",
-        assignment.proxyId,
-      ),
-    );
-    return content;
-  }
-
-  content.textContent = route.kind === "blocked" ? "Blocked" : "Direct";
   return content;
 }
 
-function createHeadersDetails(headerPlan) {
+function createHeadersDetails(headers) {
   const details = document.createElement("details");
   details.className = "context-headers";
 
   const summary = document.createElement("summary");
-  summary.textContent = `Headers · ${headerPlan.headers.length}`;
+  summary.textContent = `Headers · ${headers.length}`;
   details.appendChild(summary);
 
   const list = document.createElement("div");
   list.className = "context-header-list";
-  headerPlan.headers.forEach((header) => {
+  headers.forEach((header) => {
     const entry = document.createElement("div");
     entry.className = "context-header-entry";
     const name = document.createElement("span");
@@ -317,30 +266,20 @@ function createHeadersDetails(headerPlan) {
   return details;
 }
 
-function renderTabContext() {
+function renderTabContext(context, cookieCount) {
   const root = document.getElementById("tab-context");
-  root.textContent = "";
+  root.replaceChildren();
+  root.hidden = !state.tab;
+  if (!state.tab) return;
 
-  if (!state.tab || !state.context) {
-    root.hidden = true;
-    return;
-  }
+  const { container, route, hostDecision, headers } = context || {};
+  const fallback = getContainerTechnicalLabel(state.tab.cookieStoreId) || "Unavailable";
+  const label = container?.missing ? `Missing container (${fallback})` :
+    container ? createContainerLink(container) : fallback;
+  root.appendChild(createContextRow("Container", label));
 
-  const context = state.context;
-  const containerContent = context.container.exists
-    ? createContainerLink(context.container)
-    : context.container.name;
-  root.appendChild(createContextRow("Container", containerContent));
-
-  if (context.assignment && context.route) {
-    const routeDetail = context.assignment.status === "invalid-reference"
-      ? context.assignment.reason
-      : getProxyDetail(context.assignment.proxy);
-    const routeRow = createContextRow(
-      "Route",
-      createRouteContent(context),
-      routeDetail,
-    );
+  if (route) {
+    const routeRow = createContextRow("Route", createRouteContent(route), route.issue || route.endpoint);
     routeRow.title =
       "Estimated for the current main URL as a GET request. Subrequests may use another route.";
     root.appendChild(routeRow);
@@ -348,16 +287,16 @@ function renderTabContext() {
     root.appendChild(createContextRow("Route", "Unavailable"));
   }
 
-  if (context.hostDecision) {
-    const ruleName = context.hostDecision.ruleName || "Unnamed Host Rule";
+  if (hostDecision) {
+    const ruleName = hostDecision.ruleName || "Unnamed Host Rule";
     const hostRule = document.createElement("span");
     hostRule.className = "host-rule-value";
     hostRule.appendChild(
-      createOptionsLink(ruleName, "host-rules", context.hostDecision.ruleId),
+      createOptionsLink(ruleName, "host-rules", hostDecision.ruleId),
     );
     const decision = document.createElement("span");
-    decision.className = `decision is-${context.hostDecision.decision}`;
-    decision.textContent = context.hostDecision.decision === "block"
+    decision.className = `decision is-${hostDecision.decision}`;
+    decision.textContent = hostDecision.decision === "block"
       ? "Blocked"
       : "Allowed";
     hostRule.appendChild(decision);
@@ -365,92 +304,24 @@ function renderTabContext() {
   }
 
   const cookies = document.createElement("span");
-  cookies.textContent = Number.isInteger(context.cookieCount) ? String(context.cookieCount) : "Unavailable";
+  cookies.textContent = Number.isInteger(cookieCount) ? String(cookieCount) : "Unavailable";
   cookies.title = "Cookies matching the current page URL in this container.";
-  if (!state.tab.incognito && context.container.exists) {
+  if (!state.tab.incognito && state.tab.cookieStoreId && !container?.missing) {
     cookies.append(createOptionsLink("Manage site data", "site-data", state.tab.id, "site-data-link"));
   }
   root.appendChild(createContextRow("Cookies", cookies));
 
-  if (context.headerPlan) {
-    root.appendChild(createHeadersDetails(context.headerPlan));
-  }
-
-  root.hidden = false;
-}
-
-function getCurrentContainer(containers, cookieStoreId, identitiesAvailable) {
-  const container = Container.getContainerSlots(containers).find(
-    (entry) => entry.cookieStoreId === cookieStoreId,
-  );
-  if (container) {
-    return { ...container, exists: true };
-  }
-
-  return {
-    cookieStoreId,
-    exists: !identitiesAvailable,
-    name: identitiesAvailable
-      ? `Missing container (${Container.getContainerTechnicalLabel(cookieStoreId)})`
-      : Container.getContainerTechnicalLabel(cookieStoreId) || "Unavailable",
-  };
+  if (headers?.length) root.appendChild(createHeadersDetails(headers));
 }
 
 async function loadTabContext() {
-  if (!state.tab) {
-    state.context = null;
-    renderTabContext();
-    return;
-  }
-
-  const [bundleResult, containersResult, cookiesResult] = await Promise.allSettled([
-    Promise.resolve().then(() => getConfigBundle()),
-    Promise.resolve().then(() => browser.contextualIdentities.query({})),
-    Promise.resolve().then(() => getCookies(browser, state.tab.cookieStoreId, { url: state.tab.url })),
+  if (!state.tab?.cookieStoreId) return renderTabContext();
+  const { cookieStoreId, url } = state.tab;
+  const [context, cookies] = await Promise.allSettled([
+    browser.runtime.sendMessage({ type: "tab:context", cookieStoreId, url }),
+    getCookies(browser, cookieStoreId, { url }),
   ]);
-  const containers = containersResult.status === "fulfilled"
-    ? containersResult.value
-    : [];
-  const cookieStoreId = getEffectiveCookieStoreId(state.tab.cookieStoreId);
-  const context = {
-    assignment: null,
-    container: getCurrentContainer(
-      containers,
-      cookieStoreId,
-      containersResult.status === "fulfilled",
-    ),
-    cookieCount: cookiesResult.status === "fulfilled"
-      ? cookiesResult.value.length
-      : null,
-    cookieStoreId,
-    headerPlan: null,
-    hostDecision: null,
-    route: null,
-  };
-
-  if (bundleResult.status === "fulfilled") {
-    const config = bundleResult.value.config;
-    const runtime = compileRuntime(config, containers);
-    const requestContext = buildRequestContext({
-      cookieStoreId,
-      method: "GET",
-      url: state.tab.url,
-    });
-    context.assignment = resolveProxyAssignment(config, cookieStoreId);
-    context.route = resolveCompiledProxyRoute(
-      runtime.proxyRuntime,
-      requestContext,
-    );
-    context.hostDecision = getHostRuleDecisionForNormalizedHost(
-      runtime.hostRuleRuntime,
-      context.route.context.normalizedHost || getHostname(state.tab.url),
-      cookieStoreId,
-    );
-    context.headerPlan = runtime.headerRuntime.planByContainerId[cookieStoreId] || null;
-  }
-
-  state.context = context;
-  renderTabContext();
+  renderTabContext(context.value, cookies.value?.length);
 }
 
 async function runAction(action) {

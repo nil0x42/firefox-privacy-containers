@@ -1,5 +1,5 @@
 import { getHostRuleDecisionForNormalizedHost } from "../domain/host-rules.js";
-import { resolveCompiledProxyRoute } from "../domain/proxies.js";
+import { getProxyTypeLabel, resolveCompiledProxyRoute, resolveProxyAssignment } from "../domain/proxies.js";
 import {
   ensureRequestTarget,
   getEffectiveCookieStoreId,
@@ -12,6 +12,7 @@ export function createRequestHandlers(deps) {
       state,
       constants,
       requestContextCache,
+      containerCache,
       blockedPageStore,
       waitForRoutingReady,
     } = deps;
@@ -55,6 +56,32 @@ export function createRequestHandlers(deps) {
           ? cachedContext
           : { ...cachedContext, cookieStoreId };
       return resolveCompiledProxyRoute(runtime.proxyRuntime, context);
+    }
+
+    function getTabContext({ cookieStoreId, url }) {
+      const { context, kind, reason } = resolveProxyRoute({ cookieStoreId, url, method: "GET" });
+      ensureRequestTarget(context);
+      const id = context.cookieStoreId;
+      const decision = getHostRuleDecisionForNormalizedHost(
+        state.runtime.hostRuleRuntime, context.normalizedHost, id,
+      );
+      const { proxy, displayName, reason: issue } = resolveProxyAssignment(state.config, id);
+
+      // Send only the fields displayed in the popup. The routing plans and
+      // other containers' settings stay in the background page.
+      return {
+        container: containerCache.getContainerDescriptor(id),
+        route: {
+          kind, reason, issue,
+          proxyId: proxy?.id,
+          displayName,
+          endpoint: proxy && !issue ? `${getProxyTypeLabel(proxy.type)} · ${proxy.host}:${proxy.port}` : "",
+        },
+        hostDecision: decision && {
+          ruleId: decision.ruleId, ruleName: decision.ruleName, decision: decision.decision,
+        },
+        headers: state.runtime.headerRuntime.planByContainerId[id]?.headers,
+      };
     }
 
     function safelyResolveProxyRoute(requestDetails, runtime = state.runtime) {
@@ -295,6 +322,7 @@ export function createRequestHandlers(deps) {
     return {
       addHeaders,
       enforceHostRules,
+      getTabContext,
       onAuthRequired,
       setProxy,
     };

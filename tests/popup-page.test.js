@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { createBackgroundApp } from "../background/app.js";
 import { createConfigBundle } from "../domain/config.js";
 import { JSDOM } from "jsdom";
 import { main } from "../popup/popup.js";
@@ -25,6 +26,8 @@ test("renders and runs popup actions for the active web tab", async () => {
     proxies: [{
       id: "proxy-1",
       title: "Burp",
+      username: "test-user",
+      password: "example-only",
       type: "http",
       host: "127.0.0.1",
       port: 8080,
@@ -70,12 +73,13 @@ test("renders and runs popup actions for the active web tab", async () => {
       getURL: (value) => `moz-extension://test/${value}`,
       openOptionsPage: async () => undefined,
       async sendMessage(message) {
-        if (message.type === "config:get") {
-          return { ok: true, bundle };
-        }
-        throw new Error(`Unexpected message: ${message.type}`);
+        assert.equal(message.type, "tab:context");
+        const response = await app.handleRuntimeMessage(message);
+        assert.doesNotMatch(JSON.stringify(response), /test-user|example-only|customHosts/);
+        return globalThis.structuredClone(response);
       },
     },
+    storage: { local: { get: async () => ({ config: bundle }) } },
     contextualIdentities: {
       async query() {
         return containers;
@@ -108,6 +112,7 @@ test("renders and runs popup actions for the active web tab", async () => {
     },
   };
 
+  const app = createBackgroundApp();
   try {
     await main();
 
@@ -204,6 +209,18 @@ test("renders and runs popup actions for the active web tab", async () => {
     await main();
     assert.equal(documentValue.querySelector(".site-data-link"), null);
     assert.equal(documentValue.querySelectorAll(".action-trigger").length, 3);
+
+    globalThis.browser.tabs.query = async () => [active];
+    globalThis.browser.runtime.sendMessage = async () => { throw new Error("Unavailable"); };
+    await main();
+    assert.match(documentValue.getElementById("tab-context").textContent, /RouteUnavailable/);
+    assert.match(documentValue.getElementById("tab-context").textContent, /Cookies2/);
+    assert.ok(documentValue.querySelector(".site-data-link"));
+
+    globalThis.browser.tabs.query = async () => [{ ...active, cookieStoreId: undefined }];
+    await main();
+    assert.equal(documentValue.querySelector(".site-data-link"), null);
+    assert.match(documentValue.getElementById("tab-context").textContent, /CookiesUnavailable/);
   } finally {
     dom.window.close();
     delete globalThis.browser;

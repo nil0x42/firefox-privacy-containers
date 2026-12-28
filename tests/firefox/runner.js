@@ -127,8 +127,17 @@ try {
 
   await test("localhost bypass takes effect immediately", async () => {
     await save((config) => { config.proxies[0].doNotProxyLocal = true; });
+    const context = () => browser.runtime.sendMessage({
+      type: "tab:context", url: settings.target, cookieStoreId: admin.cookieStoreId,
+    });
+    const direct = await context();
+    equal(direct.container.name, admin.name, "popup container");
+    equal(direct.route.kind, "direct", "popup shows bypass");
+    equal(direct.route.reason, "local-host", "popup bypass reason");
+    equal(direct.headers.find(({ name }) => name === "X-Test-Role").value, "admin", "popup headers");
     equal((await page("bypassed", admin.cookieStoreId)).request.route, "direct", "localhost bypass");
     await save((config) => { config.proxies[0].doNotProxyLocal = false; });
+    equal((await context()).route.kind, "proxy", "popup shows restored proxy");
     equal((await page("bypass-disabled", admin.cookieStoreId)).request.route, "http", "restored proxy");
   });
 

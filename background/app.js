@@ -35,6 +35,7 @@ export function createBackgroundApp({ browser = globalThis.browser } = {}) {
   });
   const requestHandlers = createRequestHandlers({
     blockedPageStore,
+    containerCache,
     constants,
     requestContextCache,
     state,
@@ -76,6 +77,7 @@ export function createBackgroundApp({ browser = globalThis.browser } = {}) {
     enforceHostRules: requestHandlers.enforceHostRules,
     getBlockedPageContextPayload: blockedPageStore.getBlockedPageContextPayload,
     getBlockedPageEntry: blockedPageStore.getBlockedPageEntry,
+    handleRuntimeMessage: events.handleRuntimeMessage,
     initialize: lifecycle.initialize,
     openBlockedUrlInContainer: blockedPageStore.openBlockedUrlInContainer,
     rebuildRuntime: runtimeManager.rebuildRuntime,
