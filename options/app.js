@@ -141,7 +141,7 @@ function shouldShowExternalContainerGuessWarning(config, containers) {
       .filter(Boolean),
   );
 
-  return HostRules.normalizeHostRules(config?.hostRules).some((rule) => {
+  return config.hostRules.some((rule) => {
     if (!rule.enabled || !rule.patterns.length) {
       return false;
     }
@@ -2626,7 +2626,6 @@ function createHostRuleCard(
   rule,
   index,
   totalRules,
-  overlapIds,
   containerChoices,
 ) {
   const card = element("article", "editor-card host-rule-card");
@@ -2974,16 +2973,12 @@ function renderHostRulesTab(root, containerIntegrity) {
       ),
     );
   } else {
-    const overlapIds = HostRules.detectPossibleHostRuleOverlapIds(
-      state.config.hostRules,
-    );
     state.config.hostRules.forEach((rule, index) => {
       root.appendChild(
         createHostRuleCard(
           rule,
           index,
           state.config.hostRules.length,
-          overlapIds,
           containerChoices,
         ),
       );

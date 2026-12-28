@@ -1,5 +1,4 @@
 import {
-  FIREFOX_DEFAULT_CONTAINER,
   getContainerSlots,
   getDuplicateLiveContainerGroups,
 } from "./containers.js";
@@ -193,7 +192,7 @@ export function normalizeHostRules(value) {
 
 export function getHostRuleStatus(rule) {
   const enabled = normalizeHostRuleEnabled(rule?.enabled);
-  const isComplete = normalizeHostRulePatterns(rule?.patterns).length > 0;
+  const isComplete = rule.patterns.length > 0;
   return {
     status: isComplete ? "complete" : "incomplete",
     isComplete,
@@ -206,441 +205,93 @@ export function getHostRuleStatus(rule) {
   };
 }
 
-export function compileHostPattern(pattern) {
-  const normalizedPattern = normalizeHostPattern(pattern);
-  if (!normalizedPattern) {
-    return null;
-  }
-
-  if (!normalizedPattern.includes("*")) {
-    return {
-      pattern: normalizedPattern,
-      hasWildcard: false,
-      matchesNormalizedHost(normalizedHost) {
-        return normalizedHost === normalizedPattern;
-      },
-      matches(host) {
-        return this.matchesNormalizedHost(normalizeHostRule(host));
-      },
+// Index normalized rules once. Exact hosts point directly to the earliest rule.
+// Globs share a reverse trie of their literal suffixes. A trailing * puts the
+// pattern at the root, so all globs follow the same matching path.
+export function compileHostRuleRuntime(config) {
+  const exact = new Map();
+  const wildcards = {};
+  let count = 0;
+  for (const rule of config.hostRules) {
+    if (!rule.enabled || !rule.patterns.length) continue;
+    const plan = {
+      index: count++,
+      id: rule.id,
+      name: rule.name,
+      mode: rule.mode,
+      exceptions: new Set(rule.exceptions),
+      allowedContainerIds: rule.mode === "blacklist" ? rule.exceptions.slice() : [],
     };
-  }
-
-  const parts = normalizedPattern.split("*");
-  const startsWithWildcard = normalizedPattern.startsWith("*");
-  const endsWithWildcard = normalizedPattern.endsWith("*");
-
-  return {
-    pattern: normalizedPattern,
-    hasWildcard: true,
-    parts: parts.slice(),
-    startsWithWildcard,
-    endsWithWildcard,
-    matchesNormalizedHost(normalizedHost) {
-      if (!normalizedHost) {
-        return false;
-      }
-
-      if (
-        !startsWithWildcard &&
-        parts[0] &&
-        !normalizedHost.startsWith(parts[0])
-      ) {
-        return false;
-      }
-
-      if (
-        !endsWithWildcard &&
-        parts[parts.length - 1] &&
-        !normalizedHost.endsWith(parts[parts.length - 1])
-      ) {
-        return false;
-      }
-
-      let position = 0;
-
-      for (let index = 0; index < parts.length; index += 1) {
-        const part = parts[index];
-        if (!part) {
-          continue;
-        }
-
-        const matchIndex = normalizedHost.indexOf(part, position);
-        if (matchIndex === -1) {
-          return false;
-        }
-
-        if (index === 0 && !startsWithWildcard && matchIndex !== 0) {
-          return false;
-        }
-
-        position = matchIndex + part.length;
-      }
-
-      return true;
-    },
-    matches(host) {
-      return this.matchesNormalizedHost(normalizeHostRule(host));
-    },
-  };
-}
-
-export function compileHostRulePlan(rule) {
-  const normalized = normalizeHostRuleCard(rule);
-  const compiledPatterns = [];
-  const exactPatterns = [];
-  const wildcardPatterns = [];
-
-  normalized.patterns.forEach((pattern) => {
-    const compiledPattern = compileHostPattern(pattern);
-    if (!compiledPattern) {
-      return;
-    }
-
-    compiledPatterns.push(compiledPattern);
-    if (compiledPattern.hasWildcard) {
-      wildcardPatterns.push(compiledPattern);
-    } else {
-      exactPatterns.push(compiledPattern.pattern);
-    }
-  });
-
-  const exactPatternsSet = new Set(exactPatterns);
-  const exceptionSet = new Set(normalized.exceptions);
-  const defaultDecision = normalized.mode === "blacklist" ? "block" : "allow";
-
-  return {
-    id: normalized.id,
-    name: normalized.name,
-    enabled: normalized.enabled,
-    mode: normalized.mode,
-    compiledPatterns,
-    exactPatterns,
-    exactPatternsSet,
-    wildcardPatterns,
-    exceptionSet,
-    defaultDecision,
-    allowedContainerIdsForBlockedPage:
-      normalized.mode === "blacklist" ? normalized.exceptions.slice() : [],
-    matchesHost(host) {
-      return this.matchesNormalizedHost(normalizeHostRule(host));
-    },
-    matchesNormalizedHost(normalizedHost) {
-      if (!normalizedHost || !compiledPatterns.length) {
-        return false;
-      }
-
-      if (exactPatternsSet.has(normalizedHost)) {
-        return true;
-      }
-
-      for (let index = 0; index < wildcardPatterns.length; index += 1) {
-        if (wildcardPatterns[index].matchesNormalizedHost(normalizedHost)) {
-          return true;
-        }
-      }
-
-      return false;
-    },
-    decideForContainer(cookieStoreId) {
-      const effectiveCookieStoreId =
-        normalizeText(cookieStoreId) || FIREFOX_DEFAULT_CONTAINER;
-      if (!exceptionSet.has(effectiveCookieStoreId)) {
-        return defaultDecision;
-      }
-
-      return defaultDecision === "block" ? "allow" : "block";
-    },
-  };
-}
-
-function hostPatternsObviouslyOverlap(compiledPatternA, compiledPatternB) {
-  if (!compiledPatternA || !compiledPatternB) {
-    return false;
-  }
-
-  if (compiledPatternA.pattern === compiledPatternB.pattern) {
-    return true;
-  }
-
-  if (!compiledPatternA.hasWildcard && compiledPatternB.hasWildcard) {
-    return compiledPatternB.matchesNormalizedHost(compiledPatternA.pattern);
-  }
-
-  if (compiledPatternA.hasWildcard && !compiledPatternB.hasWildcard) {
-    return compiledPatternA.matchesNormalizedHost(compiledPatternB.pattern);
-  }
-
-  return false;
-}
-
-export function detectPossibleHostRuleOverlapIds(hostRules) {
-  const activeRules = normalizeHostRules(hostRules).filter(
-    (rule) => rule.enabled && rule.patterns.length,
-  );
-  const overlapIds = new Set();
-  const compiledEntries = activeRules.map((rule) => ({
-    rule,
-    compiledPatterns: rule.patterns
-      .map((pattern) => compileHostPattern(pattern))
-      .filter(Boolean),
-  }));
-
-  for (let leftIndex = 0; leftIndex < compiledEntries.length; leftIndex += 1) {
-    const left = compiledEntries[leftIndex];
-
-    for (
-      let rightIndex = leftIndex + 1;
-      rightIndex < compiledEntries.length;
-      rightIndex += 1
-    ) {
-      const right = compiledEntries[rightIndex];
-      const overlaps = left.compiledPatterns.some((leftPattern) =>
-        right.compiledPatterns.some((rightPattern) =>
-          hostPatternsObviouslyOverlap(leftPattern, rightPattern),
-        ),
-      );
-
-      if (!overlaps) {
+    for (const pattern of rule.patterns) {
+      if (!pattern.includes("*")) {
+        if (!exact.has(pattern)) exact.set(pattern, plan);
         continue;
       }
 
-      overlapIds.add(left.rule.id);
-      overlapIds.add(right.rule.id);
-    }
-  }
-
-  return overlapIds;
-}
-
-function getWildcardPatternRequiredSuffix(compiledPattern) {
-  if (
-    !compiledPattern ||
-    !compiledPattern.hasWildcard ||
-    compiledPattern.endsWithWildcard
-  ) {
-    return "";
-  }
-
-  for (let index = compiledPattern.parts.length - 1; index >= 0; index -= 1) {
-    if (compiledPattern.parts[index]) {
-      return compiledPattern.parts[index];
-    }
-  }
-
-  return "";
-}
-
-function createWildcardPatternTrieNode() {
-  return {
-    children: null,
-    entries: null,
-    minEntryIndex: Infinity,
-  };
-}
-
-function addWildcardPatternEntryToSuffixTrie(rootNode, requiredSuffix, entry) {
-  let node = rootNode;
-
-  for (let index = requiredSuffix.length - 1; index >= 0; index -= 1) {
-    const character = requiredSuffix[index];
-    if (!node.children) {
-      node.children = Object.create(null);
-    }
-
-    if (!node.children[character]) {
-      node.children[character] = createWildcardPatternTrieNode();
-    }
-
-    node = node.children[character];
-  }
-
-  if (!node.entries) {
-    node.entries = [];
-  }
-
-  node.entries.push(entry);
-  if (entry.index < node.minEntryIndex) {
-    node.minEntryIndex = entry.index;
-  }
-}
-
-function findFirstMatchingWildcardEntry(entries, normalizedHost, winningIndex) {
-  if (!Array.isArray(entries) || !entries.length || entries[0].index >= winningIndex) {
-    return null;
-  }
-
-  for (let index = 0; index < entries.length; index += 1) {
-    const entry = entries[index];
-    if (entry.index >= winningIndex) {
-      break;
-    }
-
-    if (entry.pattern.matchesNormalizedHost(normalizedHost)) {
-      return entry;
-    }
-  }
-
-  return null;
-}
-
-function findFirstMatchingWildcardEntryFromSuffixTrie(
-  rootNode,
-  normalizedHost,
-  winningIndex,
-) {
-  if (!rootNode || !normalizedHost) {
-    return null;
-  }
-
-  let node = rootNode;
-  let firstEntry = null;
-  let firstIndex = winningIndex;
-
-  for (let index = normalizedHost.length - 1; index >= 0; index -= 1) {
-    if (!node.children) {
-      break;
-    }
-
-    node = node.children[normalizedHost[index]];
-    if (!node) {
-      break;
-    }
-
-    if (node.minEntryIndex >= firstIndex) {
-      continue;
-    }
-
-    const matchingEntry = findFirstMatchingWildcardEntry(
-      node.entries,
-      normalizedHost,
-      firstIndex,
-    );
-    if (!matchingEntry) {
-      continue;
-    }
-
-    firstEntry = matchingEntry;
-    firstIndex = matchingEntry.index;
-    if (firstIndex === 0) {
-      break;
-    }
-  }
-
-  return firstEntry;
-}
-
-export function getHostRuleDecisionForNormalizedHost(
-  hostRuleRuntime,
-  normalizedHost,
-  cookieStoreId,
-) {
-  if (!hostRuleRuntime || !normalizedHost || !hostRuleRuntime.hasAnyEnabledRules) {
-    return null;
-  }
-
-  const orderedPlans = hostRuleRuntime.orderedHostRulePlans;
-  const effectiveCookieStoreId = getEffectiveCookieStoreId(cookieStoreId);
-  let winningPlan = null;
-  let winningIndex = Infinity;
-
-  if (hostRuleRuntime.exactPlanIndexByHost.has(normalizedHost)) {
-    winningIndex = hostRuleRuntime.exactPlanIndexByHost.get(normalizedHost);
-    winningPlan = orderedPlans[winningIndex] || null;
-  }
-
-  const suffixTrieMatch = findFirstMatchingWildcardEntryFromSuffixTrie(
-    hostRuleRuntime.suffixWildcardPatternTrieRoot,
-    normalizedHost,
-    winningIndex,
-  );
-  if (suffixTrieMatch) {
-    winningIndex = suffixTrieMatch.index;
-    winningPlan = suffixTrieMatch.plan;
-  }
-
-  const fallbackMatch = findFirstMatchingWildcardEntry(
-    hostRuleRuntime.fallbackWildcardPatternEntries,
-    normalizedHost,
-    winningIndex,
-  );
-  if (fallbackMatch) {
-    winningIndex = fallbackMatch.index;
-    winningPlan = fallbackMatch.plan;
-  }
-
-  if (!winningPlan) {
-    return null;
-  }
-
-  const winningDecision = winningPlan.decideForContainer(effectiveCookieStoreId);
-
-  return {
-    host: normalizedHost,
-    cookieStoreId: effectiveCookieStoreId,
-    ruleId: winningPlan.id,
-    ruleName: winningPlan.name,
-    mode: winningPlan.mode,
-    decision: winningDecision,
-    allowedContainerIdsForBlockedPage:
-      winningPlan.allowedContainerIdsForBlockedPage,
-    plan: winningPlan,
-  };
-}
-
-export function getHostRuleDecision(hostRuleRuntime, host, cookieStoreId) {
-  return getHostRuleDecisionForNormalizedHost(
-    hostRuleRuntime,
-    normalizeHostRule(host),
-    cookieStoreId,
-  );
-}
-
-export function compileHostRuleRuntime(config) {
-  const hostRuleRuntime = {
-    orderedHostRulePlans: [],
-    exactPlanIndexByHost: new Map(),
-    suffixWildcardPatternTrieRoot: createWildcardPatternTrieNode(),
-    fallbackWildcardPatternEntries: [],
-    hasAnyEnabledRules: false,
-  };
-
-  config.hostRules.forEach((rule) => {
-    if (!rule.enabled || !rule.patterns.length) {
-      return;
-    }
-
-    const plan = compileHostRulePlan(rule);
-    if (!plan.compiledPatterns.length) {
-      return;
-    }
-
-    const index = hostRuleRuntime.orderedHostRulePlans.length;
-    hostRuleRuntime.orderedHostRulePlans.push(plan);
-    plan.exactPatterns.forEach((pattern) => {
-      if (!hostRuleRuntime.exactPlanIndexByHost.has(pattern)) {
-        hostRuleRuntime.exactPlanIndexByHost.set(pattern, index);
+      const parts = pattern.split("*");
+      const suffix = parts.pop();
+      const prefix = parts.shift();
+      let node = wildcards;
+      for (let i = suffix.length - 1; i >= 0; i--) {
+        node.children ??= Object.create(null);
+        node.children[suffix[i]] ??= {};
+        node = node.children[suffix[i]];
       }
-    });
-    plan.wildcardPatterns.forEach((pattern) => {
-      const entry = { plan, index, pattern };
-      const requiredSuffix = getWildcardPatternRequiredSuffix(pattern);
+      node.entries ??= [];
+      node.entries.push({ plan, prefix, parts });
+    }
+  }
+  return { exact, wildcards, hasAnyEnabledRules: count > 0 };
+}
 
-      if (!requiredSuffix) {
-        hostRuleRuntime.fallbackWildcardPatternEntries.push(entry);
-        return;
+function matchesBeforeSuffix(host, suffixStart, { prefix, parts }) {
+  if (!host.startsWith(prefix)) return false;
+  let offset = prefix.length;
+  for (const part of parts) {
+    const index = host.indexOf(part, offset);
+    if (index < 0) return false;
+    offset = index + part.length;
+  }
+  // Literals on either side of * cannot consume the same characters.
+  return offset <= suffixStart;
+}
+
+function firstMatchingRule({ exact, wildcards }, host) {
+  let winner = exact.get(host);
+  let node = wildcards;
+  for (let end = host.length; node && winner?.index !== 0; end--) {
+    if (node.entries) {
+      for (const entry of node.entries) {
+        if (winner && entry.plan.index >= winner.index) break;
+        if (matchesBeforeSuffix(host, end, entry)) {
+          winner = entry.plan;
+          break;
+        }
       }
+    }
+    if (!end) break;
+    node = node.children?.[host[end - 1]];
+  }
+  return winner;
+}
 
-      addWildcardPatternEntryToSuffixTrie(
-        hostRuleRuntime.suffixWildcardPatternTrieRoot,
-        requiredSuffix,
-        entry,
-      );
-    });
-  });
+export function getHostRuleDecisionForNormalizedHost(runtime, host, cookieStoreId) {
+  if (!host || !runtime?.hasAnyEnabledRules) return null;
+  const rule = firstMatchingRule(runtime, host);
+  if (!rule) return null;
 
-  hostRuleRuntime.hasAnyEnabledRules =
-    hostRuleRuntime.orderedHostRulePlans.length > 0;
-  return hostRuleRuntime;
+  const id = getEffectiveCookieStoreId(cookieStoreId);
+  const exception = rule.exceptions.has(id);
+  const blocked = rule.mode === "blacklist" ? !exception : exception;
+  return {
+    host,
+    cookieStoreId: id,
+    ruleId: rule.id,
+    ruleName: rule.name,
+    mode: rule.mode,
+    decision: blocked ? "block" : "allow",
+    allowedContainerIdsForBlockedPage: rule.allowedContainerIds,
+  };
 }
 
 export function getDependentHostRuleNames(config, cookieStoreId) {
@@ -648,7 +299,7 @@ export function getDependentHostRuleNames(config, cookieStoreId) {
     return [];
   }
 
-  return normalizeHostRules(config?.hostRules)
+  return config.hostRules
     .filter((rule) => rule.exceptions.includes(cookieStoreId))
     .map((rule, index) => rule.name || `Host Rule ${index + 1}`);
 }

@@ -1531,61 +1531,47 @@ test("parses host pattern lines and reports invalid lines", () => {
   ]);
 });
 
-test("compiles host patterns for exact, suffix and internal wildcards", () => {
-  const exact = HostRules.compileHostPattern("www.google.com");
-  const suffix = HostRules.compileHostPattern("*.test.fr");
-  const internal = HostRules.compileHostPattern("dev-*.tesla.com");
-
-  assert.strictEqual(exact.matchesNormalizedHost("www.google.com"), true);
-  assert.strictEqual(exact.matchesNormalizedHost("api.www.google.com"), false);
-  assert.strictEqual(suffix.matchesNormalizedHost("shop.test.fr"), true);
-  assert.strictEqual(suffix.matchesNormalizedHost("test.fr"), false);
-  assert.strictEqual(internal.matchesNormalizedHost("dev-api.tesla.com"), true);
-  assert.strictEqual(internal.matchesNormalizedHost("dev.tesla.com"), false);
+test("matches exact hosts, suffixes and internal globs in the same rule", () => {
+  const runtime = HostRules.compileHostRuleRuntime(Config.normalizeConfig({
+    hostRules: [{ id: "rule", patterns: ["www.google.com", "*.test.fr", "dev-*.tesla.com"] }],
+  }));
+  const matches = (host) => Boolean(HostRules.getHostRuleDecisionForNormalizedHost(runtime, host));
+  assert.equal(matches("www.google.com"), true);
+  assert.equal(matches("api.www.google.com"), false);
+  assert.equal(matches("shop.test.fr"), true);
+  assert.equal(matches("test.fr"), false);
+  assert.equal(matches("dev-api.tesla.com"), true);
+  assert.equal(matches("dev.tesla.com"), false);
 });
 
-test("compiles host rule plans with exact and wildcard buckets", () => {
-  const plan = HostRules.compileHostRulePlan({
-    id: "rule-1",
-    name: "Buckets",
-    enabled: true,
-    mode: "blacklist",
-    patterns: ["example.com", "*.corp.internal", "dev-*.tesla.com"],
-    exceptions: [],
-  });
-
-  assert.deepStrictEqual(plan.exactPatterns, ["example.com"]);
-  assert.strictEqual(plan.exactPatternsSet.has("example.com"), true);
-  assert.strictEqual(plan.wildcardPatterns.length, 2);
-  assert.strictEqual(plan.defaultDecision, "block");
+test("wildcards allow empty spans but never overlap their fixed parts", () => {
+  const runtime = HostRules.compileHostRuleRuntime(Config.normalizeConfig({
+    hostRules: [{ id: "rule", patterns: ["api*api", "a**b*c", "dev*foo*foo", "a*x*z*"] }],
+  }));
+  const matches = (host) => Boolean(HostRules.getHostRuleDecisionForNormalizedHost(runtime, host));
+  for (const host of ["apiapi", "abc", "aaabbc", "devfoofoo", "axz", "axz0"]) {
+    assert.equal(matches(host), true, host);
+  }
+  for (const host of ["api", "apib", "acb", "devfoo", "devfooo", "ax", "azx"]) {
+    assert.equal(matches(host), false, host);
+  }
 });
 
 test("decides blacklist and whitelist host rules with container exceptions", () => {
-  const blacklist = HostRules.compileHostRulePlan({
-    id: "rule-1",
-    name: "Blacklist",
-    enabled: true,
-    mode: "blacklist",
-    patterns: ["example.com"],
-    exceptions: ["firefox-container-1", FIREFOX_DEFAULT_CONTAINER],
-  });
-  const whitelist = HostRules.compileHostRulePlan({
-    id: "rule-2",
-    name: "Whitelist",
-    enabled: true,
-    mode: "whitelist",
-    patterns: ["admin.example.com"],
-    exceptions: ["firefox-container-2"],
-  });
-
-  assert.strictEqual(blacklist.decideForContainer("firefox-container-1"), "allow");
-  assert.strictEqual(
-    blacklist.decideForContainer(FIREFOX_DEFAULT_CONTAINER),
-    "allow",
-  );
-  assert.strictEqual(blacklist.decideForContainer("firefox-container-9"), "block");
-  assert.strictEqual(whitelist.decideForContainer("firefox-container-9"), "allow");
-  assert.strictEqual(whitelist.decideForContainer("firefox-container-2"), "block");
+  const runtime = HostRules.compileHostRuleRuntime(Config.normalizeConfig({
+    hostRules: [
+      { id: "blacklist", mode: "blacklist", patterns: ["example.com"],
+        exceptions: ["firefox-container-1", FIREFOX_DEFAULT_CONTAINER] },
+      { id: "whitelist", mode: "whitelist", patterns: ["admin.example.com"],
+        exceptions: ["firefox-container-2"] },
+    ],
+  }));
+  const decide = (host, id) => HostRules.getHostRuleDecisionForNormalizedHost(runtime, host, id).decision;
+  assert.equal(decide("example.com", "firefox-container-1"), "allow");
+  assert.equal(decide("example.com", ""), "allow");
+  assert.equal(decide("example.com", "firefox-container-9"), "block");
+  assert.equal(decide("admin.example.com", "firefox-container-9"), "allow");
+  assert.equal(decide("admin.example.com", "firefox-container-2"), "block");
 });
 
 test("applies first matching host rule and ignores disabled cards at runtime", () => {
@@ -1617,30 +1603,11 @@ test("applies first matching host rule and ignores disabled cards at runtime", (
       },
     ],
   }));
-  const allowed = HostRules.getHostRuleDecision(
-    runtime.hostRuleRuntime,
-    "example.com",
-    "firefox-container-1",
-  );
-  const blocked = HostRules.getHostRuleDecision(
-    runtime.hostRuleRuntime,
-    "example.com",
-    "firefox-container-9",
-  );
-  const blockedFromNormalized = HostRules.getHostRuleDecisionForNormalizedHost(
-    runtime.hostRuleRuntime,
-    "example.com",
-    "firefox-container-9",
-  );
-
-  assert.strictEqual(runtime.hostRuleRuntime.hasAnyEnabledRules, true);
-  assert.strictEqual(runtime.hostRuleRuntime.orderedHostRulePlans.length, 2);
-  assert.strictEqual(allowed.ruleId, "rule-1");
-  assert.strictEqual(allowed.decision, "block");
-  assert.strictEqual(blocked.ruleId, "rule-1");
-  assert.strictEqual(blocked.decision, "block");
-  assert.strictEqual(blockedFromNormalized.ruleId, "rule-1");
-  assert.strictEqual(blockedFromNormalized.decision, "block");
+  for (const id of ["firefox-container-1", "firefox-container-9"]) {
+    const match = HostRules.getHostRuleDecisionForNormalizedHost(runtime.hostRuleRuntime, "example.com", id);
+    assert.equal(match.ruleId, "rule-1");
+    assert.equal(match.decision, "block");
+  }
 });
 
 test("prefers the first host-rule match across exact and wildcard indexes", () => {
@@ -1679,7 +1646,6 @@ test("prefers the first host-rule match across exact and wildcard indexes", () =
     "firefox-container-1",
   );
 
-  assert.strictEqual(runtime.hostRuleRuntime.exactPlanIndexByHost.get("app.example.com"), 0);
   assert.strictEqual(decision.ruleId, "rule-1");
   assert.strictEqual(decision.decision, "block");
 });
@@ -1756,37 +1722,15 @@ test("prefers an earlier fallback wildcard over later indexed matches", () => {
   assert.strictEqual(decision.decision, "allow");
 });
 
-test("detects obvious overlaps across active host rules only", () => {
-  const overlaps = HostRules.detectPossibleHostRuleOverlapIds([
-    {
-      id: "rule-1",
-      name: "Exact",
-      enabled: true,
-      mode: "blacklist",
-      patterns: ["api.example.com"],
-      exceptions: [],
-    },
-    {
-      id: "rule-2",
-      name: "Wildcard",
-      enabled: true,
-      mode: "blacklist",
-      patterns: ["*.example.com"],
-      exceptions: [],
-    },
-    {
-      id: "rule-3",
-      name: "Disabled duplicate",
-      enabled: false,
-      mode: "blacklist",
-      patterns: ["api.example.com"],
-      exceptions: [],
-    },
-  ]);
-
-  assert.strictEqual(overlaps.has("rule-1"), true);
-  assert.strictEqual(overlaps.has("rule-2"), true);
-  assert.strictEqual(overlaps.has("rule-3"), false);
+test("earlier globs win regardless of the length of their suffix", () => {
+  const rules = ["*.example.test", "abc*t", "abc*"].map((pattern, index) => ({
+    id: String(index), patterns: [pattern],
+  }));
+  for (const order of [rules, [...rules].reverse(), [rules[1], rules[0], rules[2]]]) {
+    const runtime = HostRules.compileHostRuleRuntime(Config.normalizeConfig({ hostRules: order }));
+    const match = HostRules.getHostRuleDecisionForNormalizedHost(runtime, "abc.example.test");
+    assert.equal(match.ruleId, order[0].id);
+  }
 });
 
 test("tracks missing containers and host rule dependents", () => {
