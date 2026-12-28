@@ -38,7 +38,7 @@ Open **Site Data** in settings to start with all containers, including
 Default. Paste several domains, pick data types, then select individual
 rows or all matching entries across pages.
 
-![Site Data filtered to two containers with local and session storage selected](.github/images/site-data.png)
+![Site Data showing value previews in two containers and the full value of a local storage key](.github/images/site-data.png)
 
 Create or edit cookies and storage keys one at a time. Open pages expose
 local storage and per-tab session storage. Secure pages also let you delete
