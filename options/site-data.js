@@ -241,8 +241,7 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
     if (phase || !entries.length || (editor.dirty && !editor.close())) return;
     try {
       const selection = await run("confirming", async () => {
-        const snapshot = await prepareDeletion(browser, entries);
-        if (signal.aborted) return;
+        const snapshot = await prepareDeletion(browser, entries, signal);
         if (await confirmDeletion(entries, choices) === "delete") return snapshot;
       });
       if (!selection || signal.aborted) return;

@@ -31,7 +31,7 @@ async function accessStorage(origin, timeOrigin, operation, entries) {
 
   if (operation === "list") {
     const keys = {};
-    for (const type of ["local", "session", "cache"]) {
+    for (const type of entries) {
       try {
         if (type === "cache") {
           if (window.isSecureContext) keys.cache = await window.caches.keys();

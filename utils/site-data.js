@@ -35,13 +35,40 @@ export async function readSiteData(api, storeIds, scope = null, signal) {
   signal?.throwIfAborted();
 
   async function readPages() {
-    const tabs = (await api.tabs.query({})).map(pageTarget)
+    let open;
+    try {
+      open = await api.tabs.query({});
+    } catch {
+      for (const storeId of stores) unavailable.push({ storeId, reason: "Open pages unavailable" });
+      return [];
+    }
+    const tabs = open.map(pageTarget)
       .filter((site) => site && stores.has(site.storeId));
     sites.push(...tabs);
-    return mapBatches(tabs.filter(inScope), async (target) => ({
-      target,
-      result: await pageStorage(api, target, "list"),
-    }), signal);
+    const snapshots = tabs.filter(inScope).map((target) => ({ target }));
+    const groups = Map.groupBy(snapshots, ({ target }) =>
+      JSON.stringify([target.storeId, target.origin]));
+    const sessions = [];
+
+    // Read shared keys once per origin and store. If a page is inaccessible,
+    // let the next tab try just the storage areas that are still missing.
+    await mapBatches([...groups.values()], async (group) => {
+      let types = ["local", "session", "cache"];
+      for (const snapshot of group) {
+        if (types.length === 1) {
+          sessions.push(snapshot);
+          continue;
+        }
+        signal?.throwIfAborted();
+        const result = await pageStorage(api, snapshot.target, "list", types);
+        snapshot.result = result;
+        if (result) types = types.filter((type) => type === "session" || result.keys[type] === null);
+      }
+    }, signal);
+    await mapBatches(sessions, async (snapshot) => {
+      snapshot.result = await pageStorage(api, snapshot.target, "list", ["session"]);
+    }, signal);
+    return snapshots;
   }
 
   async function readCookies(storeId) {
@@ -63,7 +90,6 @@ export async function readSiteData(api, storeIds, scope = null, signal) {
 
   const [snapshots] = await Promise.all([readPages(), mapBatches(storeIds, readCookies, signal)]);
   signal?.throwIfAborted();
-  const shared = new Set();
   for (const { target, result } of snapshots) {
     if (!result) {
       unavailable.push({ ...target, reason: target.discarded ? "Unloaded tab" : "Page unavailable" });
@@ -75,11 +101,6 @@ export async function readSiteData(api, storeIds, scope = null, signal) {
       if (!keys) {
         unavailable.push({ ...target, type, reason: `${DATA_TYPES[type]} unavailable` });
         continue;
-      }
-      if (type !== "session") {
-        const scopeKey = JSON.stringify([page.storeId, page.origin, type]);
-        if (shared.has(scopeKey)) continue;
-        shared.add(scopeKey);
       }
       page.types.push(type);
       for (const name of keys) {
@@ -122,14 +143,15 @@ export async function saveEntry(api, entry, previous) {
 
 // Keep values only for the confirmation. A key changed while the prompt was
 // open must not be deleted with the rest of the selection.
-export async function prepareDeletion(api, entries) {
+export async function prepareDeletion(api, entries, signal) {
   const keys = entries.filter(({ type, previous }) =>
     (type === "local" || type === "session") && previous === undefined);
   const snapshots = new Map();
   await mapBatches([...Map.groupBy(keys, (entry) => entry.page)], async ([page, group]) => {
     const values = await pageStorage(api, page, "read", group.map(({ type, name }) => ({ type, name })));
     group.forEach((entry, i) => snapshots.set(entry, values?.[i]));
-  });
+  }, signal);
+  signal?.throwIfAborted();
   return entries.map((entry) => {
     if (!snapshots.has(entry)) return entry;
     const value = snapshots.get(entry)?.value;

@@ -148,6 +148,64 @@ test("reading is scoped to normal HTTP tabs, with one local store and cache per 
   await assert.rejects(readSiteData(api, [DEFAULT], null, controller.signal), { name: "AbortError" });
 });
 
+test("shared storage retries only missing areas and keeps sessions distinct", async (t) => {
+  const { api, window, tabs, caches } = siteBrowser(t);
+  const base = tabs[0];
+  tabs.push({ ...base, id: 9 }, { ...base, id: 10 }, { ...base, id: 11 },
+    { ...base, id: 12, cookieStoreId: WORK });
+  window.localStorage.setItem("theme", "dark");
+  window.sessionStorage.setItem("view", "details");
+  caches.add("assets");
+  const reads = new Map();
+  const execute = api.scripting.executeScript;
+  api.scripting.executeScript = async (details) => {
+    const id = details.target.tabId;
+    reads.set(id, details.args[3]);
+    if (id === 8) throw new Error("tab closed");
+    const frames = await execute(details);
+    if (id === 9) frames[0].result.keys.cache = null;
+    return frames;
+  };
+  const data = await readSiteData(api, [DEFAULT, WORK]);
+  const all = ["local", "session", "cache"];
+  assert.deepEqual(reads.get(8), all);
+  assert.deepEqual(reads.get(9), all);
+  assert.deepEqual(reads.get(10), ["session", "cache"]);
+  assert.deepEqual(reads.get(11), ["session"]);
+  assert.deepEqual(reads.get(12), all);
+  assert.deepEqual(data.pages.map(({ tabId }) => tabId), [9, 10, 11, 12]);
+  const ids = (type) => data.entries.filter((item) => item.type === type).map((item) => item.page.tabId);
+  assert.deepEqual(ids("local"), [9, 12]);
+  assert.deepEqual(ids("cache"), [10, 12]);
+  assert.deepEqual(ids("session"), [9, 10, 11, 12]);
+});
+
+test("cookie results are usable if the list of open tabs is unavailable", async (t) => {
+  const { api, jar } = siteBrowser(t);
+  api.tabs.query = async () => { throw new Error("unavailable"); };
+  jar.push(cookie(), cookie({ storeId: WORK }));
+  const { entries, unavailable } = await readSiteData(api, [WORK]);
+  assert.deepEqual(entries.map((entry) => entry.storeId), [WORK]);
+  assert.deepEqual(unavailable, [{ storeId: WORK, reason: "Open pages unavailable" }]);
+});
+
+test("leaving the manager stops additional reads before deletion confirmation", async (t) => {
+  const { api, window, tabs, calls } = siteBrowser(t);
+  window.sessionStorage.setItem("draft", "one");
+  for (let id = 9; id < 20; id++) tabs.push({ ...tabs[0], id });
+  const { entries } = await readSiteData(api, [DEFAULT]);
+  const controller = new window.AbortController();
+  const execute = api.scripting.executeScript;
+  api.scripting.executeScript = (details) => {
+    controller.abort();
+    return execute(details);
+  };
+  await assert.rejects(prepareDeletion(api, entries, controller.signal), { name: "AbortError" });
+  const reads = calls.filter((entry) => entry.operation === "read");
+  assert.ok(reads.length > 0 && reads.length < tabs.length);
+  assert.equal(window.sessionStorage.getItem("draft"), "one");
+});
+
 test("storage writes guard missing keys, changed values, reloads and container switches", async (t) => {
   const { api, window, tabs, calls } = siteBrowser(t);
   window.localStorage.setItem("view", "list");
