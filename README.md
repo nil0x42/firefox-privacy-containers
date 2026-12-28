@@ -44,9 +44,11 @@ Create or edit cookies and storage keys one at a time. Open pages expose
 local storage and per-tab session storage. Secure pages also let you delete
 named caches from Cache Storage.
 
-For closed sites, select domains and choose **Clear sites…**. Firefox asks
-for optional permission to clear local and session storage together or
-remove all IndexedDB databases for the listed hosts and containers.
+For closed sites, enter the domains and choose **Clear sites…**. Grant the
+optional permission to clear local and session storage together or remove
+all IndexedDB databases for the listed hosts and containers. Before
+[Firefox 146](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/146),
+keep tabs open to clear their session storage.
 
 ## Get started
 
