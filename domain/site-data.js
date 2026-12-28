@@ -58,14 +58,19 @@ export function matchesSite({ storeId, host }, { stores, domains, subdomains }) 
 export function filterEntries(entries, filters) {
   const needle = filters.search.trim().toLowerCase();
   const counts = {};
+  const hosts = new Set();
+  const stores = new Set();
   const visible = entries.filter((entry) => {
     if (!matchesSite(entry, filters)) return false;
     const { host, name, type } = entry;
     if (needle && !host.includes(needle) && !name.toLowerCase().includes(needle)) return false;
     counts[type] = (counts[type] || 0) + 1;
-    return !filters.types.length || filters.types.includes(type);
+    if (filters.types.length && !filters.types.includes(type)) return false;
+    hosts.add(host);
+    stores.add(entry.storeId);
+    return true;
   });
-  return { visible, counts };
+  return { visible, counts, hosts: hosts.size, stores: stores.size };
 }
 
 // Firefox accepts explicit hostnames only. Expand the known descendants in

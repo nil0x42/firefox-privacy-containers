@@ -23,6 +23,7 @@ export function createSiteTable(root, { renderTag, open, onDelete }) {
   let rows;
   let filters;
   let entries = [];
+  let displayed = [];
   let choices;
   let order = "host";
   let direction = 1;
@@ -108,7 +109,11 @@ export function createSiteTable(root, { renderTag, open, onDelete }) {
 
   function renderPage(keepScroll = false) {
     const start = page * PAGE_SIZE;
-    body.replaceChildren(...entries.slice(start, start + PAGE_SIZE).map(createRow));
+    const slice = entries.slice(start, start + PAGE_SIZE);
+    if (slice.length !== displayed.length || slice.some((entry, i) => entry !== displayed[i])) {
+      body.replaceChildren(...slice.map(createRow));
+      displayed = slice;
+    }
     if (!keepScroll) root.querySelector(".site-scroll").scrollTop = 0;
     empty.hidden = entries.length > 0;
     pages.hidden = entries.length <= PAGE_SIZE;
@@ -149,14 +154,12 @@ export function createSiteTable(root, { renderTag, open, onDelete }) {
   next.onclick = () => { page++; renderPage(); };
 
   function showResults(refresh = false) {
-    const { visible, counts } = filterEntries(rows, filters);
+    const { visible, counts, hosts, stores } = filterEntries(rows, filters);
     entries = visible;
     const previousPage = page;
     const lastPage = Math.max(0, Math.ceil(entries.length / PAGE_SIZE) - 1);
     page = refresh ? Math.min(page, lastPage) : 0;
     anchor = null;
-    const hosts = new Set(entries.map((entry) => entry.host)).size;
-    const stores = new Set(entries.map((entry) => entry.storeId)).size;
     summary = `${entries.length} ${entries.length === 1 ? "entry" : "entries"} · ${hosts} domain${hosts === 1 ? "" : "s"} · ${stores} container${stores === 1 ? "" : "s"}`;
     if (selection.size) {
       const remaining = new Set(entries);

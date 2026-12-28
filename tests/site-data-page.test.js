@@ -115,6 +115,9 @@ test("global and shift selection span pages, survive sorting and drop hidden row
   await manager.refresh();
   assert.equal(q("#site-pages").hidden, false);
   assert.equal(all("tbody tr").length, 100);
+  const first = q("tbody tr");
+  input(q("#site-search"), "key");
+  assert.equal(q("tbody tr"), first, "typing leaves unchanged rows in place");
   all("tbody input")[98].click();
   click("#site-next");
   all("tbody input")[1].dispatchEvent(new window.MouseEvent("click", { shiftKey: true, bubbles: true }));

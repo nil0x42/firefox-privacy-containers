@@ -35,6 +35,7 @@ test("filters combine alternatives within a field, respect DNS labels and count 
   const scope = { ...filters, domains: ["example.test", "other.test"], stores: [WORK, DEFAULT] };
   assert.deepEqual(filterEntries(entries, { ...scope, types: ["session", "cache"] }), {
     visible: [entries[1], entries[3]], counts: { cookie: 1, session: 1, cache: 1 },
+    hosts: 2, stores: 1,
   });
   assert.deepEqual(filterEntries(entries, { ...scope, subdomains: false }).visible, [entries[0], entries[3]]);
   assert.deepEqual(filterEntries(entries, { ...scope, search: "  VIEW " }).visible, [entries[1]]);
