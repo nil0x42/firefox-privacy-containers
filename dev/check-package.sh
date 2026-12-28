@@ -21,28 +21,11 @@ if [[ "$first_hash" != "$second_hash" ]]; then
   exit 1
 fi
 
-contents=$(unzip -Z1 "$archive")
-for required_path in manifest.json background/app.js domain/{config,cookies,host-rules,proxies,site-data,ui-state}.js \
-  ui/icons.js options/app.html options/{appearance,cards,container-import,container-order,picker,proxy-picker,shortcut-assignments,shortcut-fields}.js \
-  options/{site-actions,site-data,site-editor,site-table,transfer-actions}.js \
-  options/site-data.css utils/{cookies,site-data,web-storage}.js popup/popup.html blocked/blocked.html; do
-  if ! grep -Fxq "$required_path" <<<"$contents"; then
-    printf 'Package is missing %s\n' "$required_path" >&2
-    exit 1
-  fi
-done
-
-for icon_path in res/icon-48.png res/icon-96.png res/icon.png; do
-  if ! grep -Fxq "$icon_path" <<<"$contents"; then
-    printf 'Package is missing %s\n' "$icon_path" >&2
-    exit 1
-  fi
-done
-
-if grep -Eq '(^|/)(tests|dev|dist|node_modules|\.git|\.github)/|(^|/)(README|package(-lock)?\.json)$' <<<"$contents"; then
-  printf 'Package contains development-only files:\n' >&2
-  grep -E '(^|/)(tests|dev|dist|node_modules|\.git|\.github)/|(^|/)(README|package(-lock)?\.json)$' <<<"$contents" >&2
-  exit 1
-fi
+# Check the complete, sorted archive listing. Extra files fail just like missing ones.
+{
+  printf '%s\n' LICENSE manifest.json res/icon{,-48,-96}.png
+  find background blocked domain options popup ui utils -type f \
+    \( -name '*.js' -o -name '*.css' -o -name '*.html' \)
+} | LC_ALL=C sort | diff -u - <(unzip -Z1 "$archive")
 
 printf 'Package contents verified: %s\n' "$archive"
