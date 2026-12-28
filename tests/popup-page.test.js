@@ -3,9 +3,9 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { createConfigBundle } from "../domain/config.js";
 import { JSDOM } from "jsdom";
 import { main } from "../popup/popup.js";
-import Shared from "../utils/shared.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const popupHtml = fs.readFileSync(
@@ -21,7 +21,7 @@ test("renders and runs popup actions for the active web tab", async () => {
   const cookieEntries = [{ name: "one" }, { name: "two" }];
   const createdTabs = [];
   const executedScripts = [];
-  const bundle = Shared.createConfigBundle({
+  const bundle = createConfigBundle({
     proxies: [{
       id: "proxy-1",
       title: "Burp",

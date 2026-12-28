@@ -1,3 +1,4 @@
+import { getEffectiveCookieStoreId } from "../domain/hosts.js";
 import { showNotification } from "./notifications.js";
 import { FIREFOX_DEFAULT_CONTAINER } from "../domain/containers.js";
 import {
@@ -6,7 +7,7 @@ import {
 } from "../domain/tabs.js";
 
 export function createTabActions(deps) {
-    const { browser, Shared } = deps;
+    const { browser } = deps;
     function isBlankTabUrl(url) {
       return url === "about:newtab" || url === "about:blank";
     }
@@ -178,7 +179,7 @@ export function createTabActions(deps) {
       } else {
         await showDefaultContainerNotification();
         if (
-          Shared.getEffectiveCookieStoreId(activeTab.cookieStoreId) ===
+          getEffectiveCookieStoreId(activeTab.cookieStoreId) ===
           FIREFOX_DEFAULT_CONTAINER
         ) {
           return false;

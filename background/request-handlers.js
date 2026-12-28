@@ -1,3 +1,5 @@
+import { getHostRuleDecisionForNormalizedHost } from "../domain/host-rules.js";
+import { resolveCompiledProxyRoute } from "../domain/proxies.js";
 import {
   ensureRequestTarget,
   getEffectiveCookieStoreId,
@@ -8,7 +10,6 @@ import { mergeRequestHeadersWithCompiledPlan } from "../domain/headers.js";
 export function createRequestHandlers(deps) {
     const {
       state,
-      Shared,
       constants,
       requestContextCache,
       blockedPageStore,
@@ -53,7 +54,7 @@ export function createRequestHandlers(deps) {
         cookieStoreId === cachedContext.cookieStoreId
           ? cachedContext
           : { ...cachedContext, cookieStoreId };
-      return Shared.resolveCompiledProxyRoute(runtime.proxyRuntime, context);
+      return resolveCompiledProxyRoute(runtime.proxyRuntime, context);
     }
 
     function safelyResolveProxyRoute(requestDetails, runtime = state.runtime) {
@@ -260,7 +261,7 @@ export function createRequestHandlers(deps) {
         return {};
       }
 
-      const decision = Shared.getHostRuleDecisionForNormalizedHost(
+      const decision = getHostRuleDecisionForNormalizedHost(
         runtime.hostRuleRuntime,
         context.normalizedHost,
         context.cookieStoreId,

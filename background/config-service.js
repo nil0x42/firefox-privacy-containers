@@ -1,7 +1,8 @@
+import * as Config from "../domain/config.js";
+import { clone } from "../domain/values.js";
 import { OPTIONS_UI_KEY, normalizeActiveTab } from "../domain/ui-state.js";
 
 export function createConfigService({
-  Shared,
   browser,
   writerId,
   prepareChange = () => null,
@@ -18,7 +19,7 @@ export function createConfigService({
 
   async function commitBundle(bundle) {
     const change = prepareChange(bundle);
-    await browser.storage.local.set({ [Shared.CONFIG_KEY]: bundle });
+    await browser.storage.local.set({ [Config.CONFIG_KEY]: bundle });
     currentBundle = bundle;
     if (!change) {
       return bundle;
@@ -44,15 +45,15 @@ export function createConfigService({
     if (!initialization) {
       initialization = (async () => {
         const values = await browser.storage.local.get([
-          Shared.CONFIG_KEY,
+          Config.CONFIG_KEY,
           OPTIONS_UI_KEY,
         ]);
-        const hasStoredConfig = Object.hasOwn(values, Shared.CONFIG_KEY);
+        const hasStoredConfig = Object.hasOwn(values, Config.CONFIG_KEY);
         const hasStoredUi = Object.hasOwn(values, OPTIONS_UI_KEY);
-        const stored = values[Shared.CONFIG_KEY];
+        const stored = values[Config.CONFIG_KEY];
         const bundle = hasStoredConfig
-          ? Shared.normalizeConfigBundle(stored)
-          : Shared.createConfigBundle(Shared.createDefaultConfig(), {
+          ? Config.normalizeConfigBundle(stored)
+          : Config.createConfigBundle(Config.createDefaultConfig(), {
               revision: 0,
               writer: writerId,
             });
@@ -68,7 +69,7 @@ export function createConfigService({
         }
 
         if (!hasStoredConfig || JSON.stringify(stored) !== JSON.stringify(bundle)) {
-          updates[Shared.CONFIG_KEY] = bundle;
+          updates[Config.CONFIG_KEY] = bundle;
         }
         if (Object.keys(updates).length) {
           await browser.storage.local.set(updates);
@@ -92,7 +93,7 @@ export function createConfigService({
   async function update(getNextConfig) {
     await initialize();
     return enqueue(() => {
-      const validation = Shared.validateConfig(getNextConfig(currentBundle));
+      const validation = Config.validateConfig(getNextConfig(currentBundle));
       if (!validation.valid) {
         const error = new Error(validation.errors.join("\n"));
         error.code = "CONFIG_INVALID";
@@ -102,7 +103,7 @@ export function createConfigService({
 
       return commitBundle({
         config: validation.config,
-        meta: Shared.createConfigMeta({
+        meta: Config.createConfigMeta({
           revision: currentBundle.meta.revision + 1,
           updatedAt: new Date().toISOString(),
           writer: writerId,
@@ -126,7 +127,7 @@ export function createConfigService({
   }
 
   function mutate(mutator) {
-    return update((bundle) => mutator(Shared.clone(bundle.config)));
+    return update((bundle) => mutator(clone(bundle.config)));
   }
 
   return { getBundle, initialize, mutate, save };

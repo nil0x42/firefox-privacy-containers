@@ -1,3 +1,8 @@
+import { compileShortcutRuntime } from "../domain/containers.js";
+import { compileHeaderRuntime } from "../domain/headers.js";
+import { compileHostRuleRuntime } from "../domain/host-rules.js";
+import { compileProxyRuntime } from "../domain/proxies.js";
+
 // Both configurations come from the config service and are already normalized.
 function changedParts(previous, next) {
   const differs = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
@@ -24,21 +29,21 @@ function changedParts(previous, next) {
   return parts;
 }
 
-export function createRuntimeManager({ state, Shared, badges }) {
+export function createRuntimeManager({ state, badges }) {
   function compileRuntimeParts(config, parts) {
     const runtime = {};
 
     if (parts.includes("proxy")) {
-      runtime.proxyRuntime = Shared.compileProxyRuntime(config);
+      runtime.proxyRuntime = compileProxyRuntime(config);
     }
     if (parts.includes("headers")) {
-      runtime.headerRuntime = Shared.compileHeaderRuntime(config, state.containers);
+      runtime.headerRuntime = compileHeaderRuntime(config, state.containers);
     }
     if (parts.includes("hostRules")) {
-      runtime.hostRuleRuntime = Shared.compileHostRuleRuntime(config);
+      runtime.hostRuleRuntime = compileHostRuleRuntime(config);
     }
     if (parts.includes("shortcuts")) {
-      runtime.shortcutRuntime = Shared.compileShortcutRuntime(state.containers);
+      runtime.shortcutRuntime = compileShortcutRuntime(state.containers);
     }
     return runtime;
   }

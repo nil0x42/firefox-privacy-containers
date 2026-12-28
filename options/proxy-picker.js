@@ -1,4 +1,4 @@
-import Shared from "../utils/shared.js";
+import { getProxyEndpointLabel, getProxyStatus, getProxyTypeLabel } from "../domain/proxies.js";
 import { createSvgIcon, MOVE_DOWN_ICON_SVG } from "../ui/icons.js";
 import { actionButton, element } from "./dom.js";
 import { createPickerList } from "./picker.js";
@@ -11,9 +11,9 @@ export function getProxyChoices(proxies) {
     kind: "direct", selectable: true, search: "no proxy direct none off disabled bypass",
   });
   for (const proxy of proxies) {
-    const { isActivable, reason } = Shared.getProxyStatus(proxy);
-    const endpoint = Shared.getProxyEndpointLabel(proxy);
-    const type = Shared.getProxyTypeLabel(proxy.type);
+    const { isActivable, reason } = getProxyStatus(proxy);
+    const endpoint = getProxyEndpointLabel(proxy);
+    const type = getProxyTypeLabel(proxy.type);
     const title = proxy.title || (isActivable ? endpoint : `${type} draft`);
     const detail = isActivable ? (proxy.title ? endpoint : `${type} proxy`) : reason;
     choices.set(proxy.id, {

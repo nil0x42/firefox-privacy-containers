@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { normalizeConfig } from "../domain/config.js";
+import { buildRequestContext } from "../domain/hosts.js";
+import { compileProxyRuntime, resolveCompiledProxyRoute } from "../domain/proxies.js";
 import {
   FIREFOX_DEFAULT_CONTAINER,
   getContainerSlots,
@@ -23,7 +26,6 @@ import {
   parseOptionsTarget,
   shouldHandleOptionsLinkClick,
 } from "../domain/ui-state.js";
-import Shared from "../utils/shared.js";
 
 test("container slots keep the Firefox default identity first", () => {
   const slots = getContainerSlots([
@@ -131,7 +133,7 @@ test("options targets round-trip stable card identifiers", () => {
 });
 
 test("compiled proxy routing exposes the same effective route to the UI", () => {
-  const config = Shared.normalizeConfig({
+  const config = normalizeConfig({
     proxies: [{
       id: "proxy-1",
       title: "Local proxy",
@@ -148,10 +150,10 @@ test("compiled proxy routing exposes the same effective route to the UI", () => 
       "firefox-container-1": { proxyId: "proxy-1" },
     },
   });
-  const runtime = Shared.compileProxyRuntime(config);
-  const route = (url) => Shared.resolveCompiledProxyRoute(
+  const runtime = compileProxyRuntime(config);
+  const route = (url) => resolveCompiledProxyRoute(
     runtime,
-    Shared.buildRequestContext({
+    buildRequestContext({
       cookieStoreId: "firefox-container-1",
       method: "GET",
       url,
@@ -162,9 +164,9 @@ test("compiled proxy routing exposes the same effective route to the UI", () => 
   assert.equal(route("https://example.com/").reason, "custom-host");
   assert.equal(route("http://localhost/").reason, "local-host");
   assert.deepEqual(
-    Shared.resolveCompiledProxyRoute(
+    resolveCompiledProxyRoute(
       runtime,
-      Shared.buildRequestContext({
+      buildRequestContext({
         cookieStoreId: FIREFOX_DEFAULT_CONTAINER,
         method: "GET",
         url: "https://example.com/",

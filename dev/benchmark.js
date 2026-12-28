@@ -1,8 +1,9 @@
 import { performance } from "node:perf_hooks";
+import { compileRuntime, normalizeConfig } from "../domain/config.js";
+import { FIREFOX_DEFAULT_CONTAINER } from "../domain/containers.js";
 import { createRequestContextCache } from "../background/request-context-cache.js";
 import { createRequestHandlers } from "../background/request-handlers.js";
 import { createBackgroundState } from "../background/state.js";
-import Shared from "../utils/shared.js";
 
 const iterations = 200000;
 const containers = [
@@ -12,7 +13,7 @@ const containers = [
     color: "blue",
   },
 ];
-const config = Shared.normalizeConfig({
+const config = normalizeConfig({
   proxies: [
     {
       id: "proxy-1",
@@ -44,13 +45,12 @@ const config = Shared.normalizeConfig({
     },
   ],
 });
-const state = createBackgroundState(Shared);
+const state = createBackgroundState();
 state.config = config;
-state.runtime = Shared.compileRuntime(config, containers);
+state.runtime = compileRuntime(config, containers);
 state.routingReady = true;
-const requestContextCache = createRequestContextCache({ Shared, state });
+const requestContextCache = createRequestContextCache({ state });
 const handlers = createRequestHandlers({
-  Shared,
   state,
   requestContextCache,
   constants: {
@@ -96,7 +96,7 @@ function request(index, cookieStoreId, host = "example.com") {
 
 measure("direct proxy routing", (index) => {
   return handlers.setProxy(
-    request(index, Shared.FIREFOX_DEFAULT_CONTAINER),
+    request(index, FIREFOX_DEFAULT_CONTAINER),
   ) === null
     ? 1
     : 0;
@@ -109,7 +109,7 @@ measure("compiled proxy routing", (index) => {
 
 measure("exact host rule", (index) => {
   const result = handlers.enforceHostRules(
-    request(index, Shared.FIREFOX_DEFAULT_CONTAINER, "blocked.example.com"),
+    request(index, FIREFOX_DEFAULT_CONTAINER, "blocked.example.com"),
   );
   return result.cancel ? 1 : 0;
 });

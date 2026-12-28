@@ -1,10 +1,10 @@
+import { NETWORK_REQUEST_URL_PATTERNS } from "./constants.js";
 import { showCommandFailureNotification } from "./notifications.js";
 
 export function createEventBinder(deps) {
     const {
       state,
       browser,
-      Shared,
       lifecycle,
       blockedPageStore,
       badges,
@@ -76,7 +76,7 @@ export function createEventBinder(deps) {
       }
       eventsBound = true;
 
-      const networkFilter = { urls: Shared.NETWORK_REQUEST_URL_PATTERNS };
+      const networkFilter = { urls: NETWORK_REQUEST_URL_PATTERNS };
       browser.proxy.onRequest.addListener(requestHandlers.setProxy, networkFilter);
       browser.webRequest.onBeforeSendHeaders.addListener(
         requestHandlers.addHeaders,

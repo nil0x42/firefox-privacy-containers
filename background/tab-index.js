@@ -1,5 +1,7 @@
+import { getEffectiveCookieStoreId } from "../domain/hosts.js";
+
 export function createTabIndex(deps) {
-    const { state, Shared } = deps;
+    const { state } = deps;
 
     function addTabToCookieStoreIndex(tabId, cookieStoreId) {
       const entry = state.tabIdsByCookieStoreId.get(cookieStoreId) || new Set();
@@ -30,7 +32,7 @@ export function createTabIndex(deps) {
         "cookieStoreId",
       );
       const nextCookieStoreId = hasCookieStoreId
-        ? Shared.getEffectiveCookieStoreId(tab.cookieStoreId)
+        ? getEffectiveCookieStoreId(tab.cookieStoreId)
         : previousCookieStoreId;
 
       if (hasCookieStoreId && previousCookieStoreId !== nextCookieStoreId) {

@@ -1,4 +1,4 @@
-import Shared from "../../utils/shared.js";
+import { CONFIG_KEY, createDefaultConfig } from "../../domain/config.js";
 import { getConfigBundle, saveConfigBundle } from "../../options/config-client.js";
 import { cookieEntry } from "../../domain/cookies.js";
 import { getCookies } from "../../utils/cookies.js";
@@ -78,7 +78,7 @@ try {
 
   await test("configuration persists and rejects stale writes", async () => {
     const previous = await getConfigBundle();
-    const config = Shared.createDefaultConfig();
+    const config = createDefaultConfig();
     config.proxies = [{ id: "test-proxy", title: "Local test proxy", type: "http", host: "127.0.0.1", port: settings.proxyPort, doNotProxyLocal: false }];
     config.globalHeaders = [{ name: "X-Test-Global", value: "global" }, { name: "X-Test-Role", value: "global" }];
     config.containerSettings = {
@@ -86,9 +86,9 @@ try {
       [user.cookieStoreId]: { headers: [{ name: "X-Test-Role", value: "user" }] },
     };
     const saved = await saveConfigBundle(previous.meta.revision, config);
-    const stored = await browser.storage.local.get(Shared.CONFIG_KEY);
-    equal(stored[Shared.CONFIG_KEY].meta.revision, saved.meta.revision, "persisted revision");
-    equal(stored[Shared.CONFIG_KEY].config.proxies[0].port, settings.proxyPort, "persisted proxy");
+    const stored = await browser.storage.local.get(CONFIG_KEY);
+    equal(stored[CONFIG_KEY].meta.revision, saved.meta.revision, "persisted revision");
+    equal(stored[CONFIG_KEY].config.proxies[0].port, settings.proxyPort, "persisted proxy");
     let rejected = false;
     try {
       await saveConfigBundle(previous.meta.revision, config);

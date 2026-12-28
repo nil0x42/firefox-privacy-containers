@@ -1,3 +1,5 @@
+import { getHostRuleDecisionForNormalizedHost } from "../domain/host-rules.js";
+import { parseRequestTarget } from "../domain/hosts.js";
 import { showNotification } from "./notifications.js";
 import { FIREFOX_DEFAULT_CONTAINER } from "../domain/containers.js";
 import { createId } from "../domain/ids.js";
@@ -6,7 +8,6 @@ import { isRecord, normalizeText } from "../domain/values.js";
 
 export function createBlockedPageStore(deps) {
     const {
-      Shared,
       state,
       browser,
       constants,
@@ -16,14 +17,14 @@ export function createBlockedPageStore(deps) {
     const pendingAutoReopenAttempts = new Map();
 
     function getCurrentHostRuleDecision(url, cookieStoreId) {
-      const target = Shared.parseRequestTarget(url);
+      const target = parseRequestTarget(url);
       const hostRuleRuntime = state.runtime && state.runtime.hostRuleRuntime;
       if (!target || !hostRuleRuntime) {
         return null;
       }
 
       return {
-        decision: Shared.getHostRuleDecisionForNormalizedHost(
+        decision: getHostRuleDecisionForNormalizedHost(
           hostRuleRuntime,
           target.host,
           cookieStoreId,

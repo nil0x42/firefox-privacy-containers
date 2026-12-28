@@ -3,7 +3,18 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import Shared from "../utils/shared.js";
+import * as Config from "../domain/config.js";
+import { FIREFOX_DEFAULT_CONTAINER, getContainerSlots } from "../domain/containers.js";
+import * as Header from "../domain/headers.js";
+import { getHostRuleStatus } from "../domain/host-rules.js";
+import * as Hosts from "../domain/hosts.js";
+import * as Proxies from "../domain/proxies.js";
+import * as Shortcut from "../domain/shortcuts.js";
+import {
+  canReopenTabUrl,
+  getActionableTabValidation,
+  getReopenableTabValidation,
+} from "../domain/tabs.js";
 import IdentityChoices from "../options/contextual-identities.js";
 import * as OptionsApp from "../options/app.js";
 import { showNotification } from "../background/notifications.js";
@@ -287,102 +298,102 @@ test("derives card motion colors from the active card context", () => {
 
 test("normalizes host rules", () => {
   assert.strictEqual(
-    Shared.normalizeHostRule("https://Sub.Example.com/path"),
+    Hosts.normalizeHostRule("https://Sub.Example.com/path"),
     "sub.example.com",
   );
-  assert.strictEqual(Shared.normalizeHostRule("example.com."), "example.com");
+  assert.strictEqual(Hosts.normalizeHostRule("example.com."), "example.com");
   assert.strictEqual(
-    Shared.normalizeHostRule("wss://Sub.Example.com/socket"),
+    Hosts.normalizeHostRule("wss://Sub.Example.com/socket"),
     "sub.example.com",
   );
 });
 
 test("matches exact hosts and subdomains", () => {
-  assert.strictEqual(Shared.hostMatchesRule("example.com", "example.com"), true);
+  assert.strictEqual(Hosts.hostMatchesRule("example.com", "example.com"), true);
   assert.strictEqual(
-    Shared.hostMatchesRule("api.example.com", "example.com"),
+    Hosts.hostMatchesRule("api.example.com", "example.com"),
     true,
   );
   assert.strictEqual(
-    Shared.hostMatchesRule("badexample.com", "example.com"),
+    Hosts.hostMatchesRule("badexample.com", "example.com"),
     false,
   );
 });
 
 test("matches normalized hosts without re-normalizing rules", () => {
   assert.strictEqual(
-    Shared.hostMatchesAnyNormalizedRule("api.example.com", ["example.com"]),
+    Hosts.hostMatchesAnyNormalizedRule("api.example.com", ["example.com"]),
     true,
   );
   assert.strictEqual(
-    Shared.hostMatchesAnyNormalizedRule("badexample.com", ["example.com"]),
+    Hosts.hostMatchesAnyNormalizedRule("badexample.com", ["example.com"]),
     false,
   );
 });
 
 test("detects localhost and loopback hosts", () => {
-  assert.strictEqual(Shared.isLoopbackHost("localhost"), true);
-  assert.strictEqual(Shared.isLoopbackHost("api.localhost"), true);
-  assert.strictEqual(Shared.isLoopbackHost("127.0.0.1"), true);
-  assert.strictEqual(Shared.isLoopbackHost("127.42.7.9"), true);
-  assert.strictEqual(Shared.isLoopbackHost("[::1]"), true);
-  assert.strictEqual(Shared.isLoopbackHost("::1"), true);
-  assert.strictEqual(Shared.isLoopbackHost("192.168.0.1"), false);
+  assert.strictEqual(Hosts.isLoopbackHost("localhost"), true);
+  assert.strictEqual(Hosts.isLoopbackHost("api.localhost"), true);
+  assert.strictEqual(Hosts.isLoopbackHost("127.0.0.1"), true);
+  assert.strictEqual(Hosts.isLoopbackHost("127.42.7.9"), true);
+  assert.strictEqual(Hosts.isLoopbackHost("[::1]"), true);
+  assert.strictEqual(Hosts.isLoopbackHost("::1"), true);
+  assert.strictEqual(Hosts.isLoopbackHost("192.168.0.1"), false);
 });
 
 test("matches compiled normalized hosts without extra normalization", () => {
   const compiledRules = new Set(["example.com", "internal.test"]);
 
   assert.strictEqual(
-    Shared.hostMatchesCompiledNormalizedHost("api.example.com", compiledRules),
+    Hosts.hostMatchesCompiledNormalizedHost("api.example.com", compiledRules),
     true,
   );
   assert.strictEqual(
-    Shared.hostMatchesCompiledNormalizedHost("badexample.com", compiledRules),
+    Hosts.hostMatchesCompiledNormalizedHost("badexample.com", compiledRules),
     false,
   );
 });
 
 test("detects normalized loopback hosts", () => {
-  assert.strictEqual(Shared.isLoopbackNormalizedHost("localhost"), true);
-  assert.strictEqual(Shared.isLoopbackNormalizedHost("127.0.0.42"), true);
-  assert.strictEqual(Shared.isLoopbackNormalizedHost("::1"), true);
-  assert.strictEqual(Shared.isLoopbackNormalizedHost("example.com"), false);
+  assert.strictEqual(Hosts.isLoopbackNormalizedHost("localhost"), true);
+  assert.strictEqual(Hosts.isLoopbackNormalizedHost("127.0.0.42"), true);
+  assert.strictEqual(Hosts.isLoopbackNormalizedHost("::1"), true);
+  assert.strictEqual(Hosts.isLoopbackNormalizedHost("example.com"), false);
 });
 
 test("parses request targets for http, https, ws and wss", () => {
-  assert.deepStrictEqual(Shared.parseRequestTarget("https://example.com/a"), {
+  assert.deepStrictEqual(Hosts.parseRequestTarget("https://example.com/a"), {
     protocol: "https:",
     host: "example.com",
   });
-  assert.deepStrictEqual(Shared.parseRequestTarget("ws://example.com/socket"), {
+  assert.deepStrictEqual(Hosts.parseRequestTarget("ws://example.com/socket"), {
     protocol: "ws:",
     host: "example.com",
   });
-  assert.deepStrictEqual(Shared.parseRequestTarget("wss://example.com/socket"), {
+  assert.deepStrictEqual(Hosts.parseRequestTarget("wss://example.com/socket"), {
     protocol: "wss:",
     host: "example.com",
   });
-  assert.strictEqual(Shared.parseRequestHost("wss://[2001:0db8::1]:8080/"), "2001:db8::1");
-  assert.strictEqual(Shared.parseRequestHost("https://BÜCHER.test./"), "xn--bcher-kva.test");
-  assert.strictEqual(Shared.parseRequestHost("http://127.1/"), "127.0.0.1");
-  assert.strictEqual(Shared.parseRequestTarget("invalid"), null);
-  assert.strictEqual(Shared.parseRequestTarget("ftp://example.com"), null);
-  assert.strictEqual(Shared.parseRequestHost("https://example.com/a"), "example.com");
-  assert.strictEqual(Shared.parseRequestHost("ftp://example.com"), "");
+  assert.strictEqual(Hosts.parseRequestHost("wss://[2001:0db8::1]:8080/"), "2001:db8::1");
+  assert.strictEqual(Hosts.parseRequestHost("https://BÜCHER.test./"), "xn--bcher-kva.test");
+  assert.strictEqual(Hosts.parseRequestHost("http://127.1/"), "127.0.0.1");
+  assert.strictEqual(Hosts.parseRequestTarget("invalid"), null);
+  assert.strictEqual(Hosts.parseRequestTarget("ftp://example.com"), null);
+  assert.strictEqual(Hosts.parseRequestHost("https://example.com/a"), "example.com");
+  assert.strictEqual(Hosts.parseRequestHost("ftp://example.com"), "");
 });
 
 test("builds normalized request contexts once for runtime consumers", () => {
-  const context = Shared.buildRequestContext({
+  const context = Hosts.buildRequestContext({
     url: "https://LOCALHOST:8443/path",
     method: "options",
   });
   assert.strictEqual(context.targetParsed, false);
-  Shared.ensureRequestTarget(context);
+  Hosts.ensureRequestTarget(context);
   assert.deepStrictEqual(
     context,
     {
-      cookieStoreId: Shared.FIREFOX_DEFAULT_CONTAINER,
+      cookieStoreId: FIREFOX_DEFAULT_CONTAINER,
       method: "OPTIONS",
       normalizedHost: "localhost",
       target: {
@@ -397,7 +408,7 @@ test("builds normalized request contexts once for runtime consumers", () => {
 });
 
 test("normalizes proxies with socks DNS enabled by default", () => {
-  const proxy = Shared.normalizeProxy({
+  const proxy = Proxies.normalizeProxy({
     id: "proxy-1",
     type: "socks",
     host: "127.0.0.1",
@@ -417,7 +428,7 @@ test("normalizes proxies with socks DNS enabled by default", () => {
     bypass: {
       optionsMethod: false,
       customHostsEnabled: false,
-      customHosts: Shared.DEFAULT_TELEMETRY_HOSTS,
+      customHosts: Proxies.DEFAULT_TELEMETRY_HOSTS,
     },
   });
 });
@@ -432,7 +443,7 @@ test("centralizes proxy DNS behavior for every proxy type", () => {
   ];
 
   for (const [type, defaultValue, editable, firefoxType] of cases) {
-    const policy = Shared.getProxyTypePolicy(type);
+    const policy = Proxies.getProxyTypePolicy(type);
     assert.strictEqual(policy.defaultValue, defaultValue);
     assert.strictEqual(policy.editable, editable);
     assert.strictEqual(policy.firefoxType, firefoxType);
@@ -449,7 +460,7 @@ test("normalizes fixed proxy DNS values and preserves the SOCKS5 choice", () => 
   ];
 
   for (const scenario of cases) {
-    const proxy = Shared.normalizeProxy({
+    const proxy = Proxies.normalizeProxy({
       id: `proxy-${scenario.type}`,
       type: scenario.type,
       host: "127.0.0.1",
@@ -460,7 +471,7 @@ test("normalizes fixed proxy DNS values and preserves the SOCKS5 choice", () => 
     });
 
     assert.strictEqual(proxy.proxyDNS, scenario.expected);
-    if (Shared.isSocksProxyType(scenario.type)) {
+    if (Proxies.isSocksProxyType(scenario.type)) {
       assert.strictEqual(proxy.username, "");
       assert.strictEqual(proxy.password, "");
     }
@@ -469,15 +480,15 @@ test("normalizes fixed proxy DNS values and preserves the SOCKS5 choice", () => 
 
 test("maps SOCKS4 DNS choices to the matching UI type", () => {
   assert.strictEqual(
-    Shared.getProxyTypeForDNSChoice("socks4", true),
+    Proxies.getProxyTypeForDNSChoice("socks4", true),
     "socks4a",
   );
   assert.strictEqual(
-    Shared.getProxyTypeForDNSChoice("socks4a", false),
+    Proxies.getProxyTypeForDNSChoice("socks4a", false),
     "socks4",
   );
   assert.strictEqual(
-    Shared.getProxyTypeForDNSChoice("socks", false),
+    Proxies.getProxyTypeForDNSChoice("socks", false),
     "socks",
   );
 });
@@ -492,7 +503,7 @@ test("adapts internal proxy types to Firefox request info", () => {
   ];
 
   for (const [type, proxyDNS, firefoxType, firefoxProxyDNS] of cases) {
-    const proxy = Shared.normalizeProxy({
+    const proxy = Proxies.normalizeProxy({
       id: `proxy-${type}`,
       type,
       host: "127.0.0.1",
@@ -507,11 +518,11 @@ test("adapts internal proxy types to Firefox request info", () => {
     if (firefoxProxyDNS !== undefined) {
       expected.proxyDNS = firefoxProxyDNS;
     }
-    assert.deepStrictEqual(Shared.asProxyRequestInfo(proxy), expected);
+    assert.deepStrictEqual(Proxies.asProxyRequestInfo(proxy), expected);
   }
 
   assert.deepStrictEqual(
-    Shared.asProxyRequestInfo({
+    Proxies.asProxyRequestInfo({
       type: "socks4a",
       host: "127.0.0.1",
       port: 1080,
@@ -527,7 +538,7 @@ test("adapts internal proxy types to Firefox request info", () => {
 });
 
 test("validates proxy settings and duplicate ids", () => {
-  const valid = Shared.getProxyStatus({
+  const valid = Proxies.getProxyStatus({
     id: "proxy-1",
     type: "https",
     host: "127.0.0.1",
@@ -536,7 +547,7 @@ test("validates proxy settings and duplicate ids", () => {
 
   assert.strictEqual(valid.isActivable, true);
 
-  const invalidConfig = Shared.validateConfig({
+  const invalidConfig = Config.validateConfig({
     proxies: [
       { id: "proxy-1", type: "http", host: "127.0.0.1", port: 8080 },
       { id: "proxy-1", type: "http", host: "127.0.0.2", port: 8081 },
@@ -546,7 +557,7 @@ test("validates proxy settings and duplicate ids", () => {
   assert.strictEqual(invalidConfig.valid, false);
   assert.ok(invalidConfig.errors.some((error) => error.includes("Duplicate proxy id")));
 
-  const duplicateTitles = Shared.validateConfig({
+  const duplicateTitles = Config.validateConfig({
     proxies: [
       { id: "proxy-1", title: "Burp", type: "http", host: "127.0.0.1", port: 8080 },
       { id: "proxy-2", title: "burp", type: "http", host: "127.0.0.2", port: 8081 },
@@ -560,7 +571,7 @@ test("validates proxy settings and duplicate ids", () => {
 });
 
 test("allows incomplete proxy and host rule drafts in saved config", () => {
-  const validation = Shared.validateConfig({
+  const validation = Config.validateConfig({
     proxies: [
       {
         id: "proxy-1",
@@ -586,18 +597,18 @@ test("allows incomplete proxy and host rule drafts in saved config", () => {
 });
 
 test("reports draft status for incomplete proxies and host rules", () => {
-  const proxyStatus = Shared.getProxyStatus({
+  const proxyStatus = Proxies.getProxyStatus({
     id: "proxy-1",
     type: "http",
     host: "",
     port: 8080,
   });
-  const hostRuleDraftStatus = Shared.getHostRuleStatus({
+  const hostRuleDraftStatus = getHostRuleStatus({
     id: "host-rule-1",
     enabled: true,
     patterns: [],
   });
-  const hostRuleDisabledStatus = Shared.getHostRuleStatus({
+  const hostRuleDisabledStatus = getHostRuleStatus({
     id: "host-rule-2",
     enabled: false,
     patterns: ["example.com"],
@@ -747,7 +758,7 @@ test("shows the external-link preference warning only for applicable Host Rules"
       shouldShowExternalContainerGuessWarning(
         buildConfig({
           mode: "whitelist",
-          exceptions: [Shared.FIREFOX_DEFAULT_CONTAINER],
+          exceptions: [FIREFOX_DEFAULT_CONTAINER],
         }),
         containers,
       ),
@@ -758,7 +769,7 @@ test("shows the external-link preference warning only for applicable Host Rules"
         buildConfig({
           mode: "whitelist",
           exceptions: [
-            Shared.FIREFOX_DEFAULT_CONTAINER,
+            FIREFOX_DEFAULT_CONTAINER,
             "firefox-container-1",
           ],
         }),
@@ -777,7 +788,7 @@ test("shows the external-link preference warning only for applicable Host Rules"
       shouldShowExternalContainerGuessWarning(
         buildConfig({
           exceptions: [
-            Shared.FIREFOX_DEFAULT_CONTAINER,
+            FIREFOX_DEFAULT_CONTAINER,
             "firefox-container-1",
             "firefox-container-2",
           ],
@@ -829,12 +840,12 @@ test("reports internal shortcut conflicts explicitly", () => {
   try {
     const commands = [
       {
-        name: Shared.OPEN_CURRENT_CONTAINER_TAB_COMMAND,
+        name: Shortcut.OPEN_CURRENT_CONTAINER_TAB_COMMAND,
         shortcut: "Ctrl+Alt+C",
         description: "Open a new tab in the current container",
       },
       {
-        name: Shared.getOpenContainerSlotCommandName(1),
+        name: Shortcut.getOpenContainerSlotCommandName(1),
         shortcut: "Ctrl+Alt+W",
         description: "Open a new tab in Work",
       },
@@ -848,7 +859,7 @@ test("reports internal shortcut conflicts explicitly", () => {
 
     assert.strictEqual(
       getInternalShortcutConflictIssue(
-        Shared.getReopenContainerSlotCommandName(1),
+        Shortcut.getReopenContainerSlotCommandName(1),
         "Ctrl+Alt+W",
         commands,
         containers,
@@ -857,7 +868,7 @@ test("reports internal shortcut conflicts explicitly", () => {
     );
     assert.strictEqual(
       getInternalShortcutConflictIssue(
-        Shared.getOpenContainerSlotCommandName(1),
+        Shortcut.getOpenContainerSlotCommandName(1),
         "Ctrl+Alt+W",
         commands,
         containers,
@@ -866,7 +877,7 @@ test("reports internal shortcut conflicts explicitly", () => {
     );
     assert.strictEqual(
       getInternalShortcutConflictIssue(
-        Shared.getReopenContainerSlotCommandName(1),
+        Shortcut.getReopenContainerSlotCommandName(1),
         "",
         commands,
         containers,
@@ -883,7 +894,7 @@ test("builds internal shortcut conflict labels from slot assignments", () => {
   try {
     const commands = [
       {
-        name: Shared.getReopenContainerSlotCommandName(1),
+        name: Shortcut.getReopenContainerSlotCommandName(1),
         shortcut: "Ctrl+Alt+R",
       },
     ];
@@ -896,7 +907,7 @@ test("builds internal shortcut conflict labels from slot assignments", () => {
 
     assert.strictEqual(
       getInternalShortcutConflictIssue(
-        Shared.getOpenContainerSlotCommandName(2),
+        Shortcut.getOpenContainerSlotCommandName(2),
         "Ctrl+Alt+R",
         commands,
         containers,
@@ -913,31 +924,31 @@ test("builds readable internal shortcut conflict labels for fixed tab commands",
   try {
     const conflictCases = [
       {
-        name: Shared.GO_ONE_TAB_LEFT_COMMAND,
+        name: Shortcut.GO_ONE_TAB_LEFT_COMMAND,
         shortcut: "Ctrl+Alt+Left",
         expected:
           'Shortcut "Ctrl+Alt+Left" is already used by "Go one tab to the left".',
       },
       {
-        name: Shared.GO_ONE_TAB_RIGHT_COMMAND,
+        name: Shortcut.GO_ONE_TAB_RIGHT_COMMAND,
         shortcut: "Ctrl+Alt+Right",
         expected:
           'Shortcut "Ctrl+Alt+Right" is already used by "Go one tab to the right".',
       },
       {
-        name: Shared.MOVE_TAB_LEFT_COMMAND,
+        name: Shortcut.MOVE_TAB_LEFT_COMMAND,
         shortcut: "Ctrl+Shift+PageUp",
         expected:
           'Shortcut "Ctrl+Shift+PageUp" is already used by "Move tab left".',
       },
       {
-        name: Shared.MOVE_TAB_RIGHT_COMMAND,
+        name: Shortcut.MOVE_TAB_RIGHT_COMMAND,
         shortcut: "Ctrl+Shift+PageDown",
         expected:
           'Shortcut "Ctrl+Shift+PageDown" is already used by "Move tab right".',
       },
       {
-        name: Shared.TOGGLE_TAB_PINNED_COMMAND,
+        name: Shortcut.TOGGLE_TAB_PINNED_COMMAND,
         shortcut: "Ctrl+Alt+P",
         expected:
           'Shortcut "Ctrl+Alt+P" is already used by "Pin/Unpin tab".',
@@ -947,7 +958,7 @@ test("builds readable internal shortcut conflict labels for fixed tab commands",
     conflictCases.forEach(({ name, shortcut, expected }) => {
       assert.strictEqual(
         getInternalShortcutConflictIssue(
-          Shared.OPEN_CURRENT_CONTAINER_TAB_COMMAND,
+          Shortcut.OPEN_CURRENT_CONTAINER_TAB_COMMAND,
           shortcut,
           [{ name, shortcut }],
           [],
@@ -960,32 +971,32 @@ test("builds readable internal shortcut conflict labels for fixed tab commands",
 });
 
 test("preserves missing proxy references as blocking assignments", () => {
-  const config = Shared.normalizeConfig({
+  const config = Config.normalizeConfig({
     containerSettings: {
       "firefox-container-1": {
         proxyId: "missing-proxy",
       },
     },
   });
-  const assignment = Shared.resolveProxyAssignment(
+  const assignment = Proxies.resolveProxyAssignment(
     config,
     "firefox-container-1",
   );
 
   assert.strictEqual(
-    Shared.getAssignedProxyId(config, "firefox-container-1"),
+    Proxies.getAssignedProxyId(config, "firefox-container-1"),
     "missing-proxy",
   );
   assert.strictEqual(assignment.status, "invalid-reference");
   assert.strictEqual(assignment.isBlocking, true);
   assert.strictEqual(
-    Shared.getEffectiveProxy(config, "firefox-container-1"),
+    Proxies.getEffectiveProxy(config, "firefox-container-1"),
     null,
   );
 });
 
 test("parses valid multiline headers", () => {
-  const result = Shared.parseHeaderLines("X-One: 1\nX-Two: two:three");
+  const result = Header.parseHeaderLines("X-One: 1\nX-Two: two:three");
 
   assert.strictEqual(result.valid, true);
   assert.deepStrictEqual(
@@ -1001,7 +1012,7 @@ test("parses valid multiline headers", () => {
 });
 
 test("reports invalid multiline headers", () => {
-  const result = Shared.parseHeaderLines("Bad Header: value\nX-Test value");
+  const result = Header.parseHeaderLines("Bad Header: value\nX-Test value");
 
   assert.strictEqual(result.valid, false);
   assert.deepStrictEqual(result.errors, [
@@ -1012,7 +1023,7 @@ test("reports invalid multiline headers", () => {
 
 test("rejects control characters in header values", () => {
   for (const value of ["value\rrest", "value\0rest", "value\x1frest", "value\x7frest"]) {
-    const result = Shared.parseHeaderLines(`X-Test: ${value}`);
+    const result = Header.parseHeaderLines(`X-Test: ${value}`);
 
     assert.strictEqual(result.valid, false);
     assert.deepStrictEqual(result.errors, [
@@ -1023,13 +1034,13 @@ test("rejects control characters in header values", () => {
     ]);
   }
 
-  assert.strictEqual(Shared.parseHeaderLines("X-Test: \tvalue").valid, true);
-  assert.strictEqual(Shared.parseHeaderLines("X-Test:").valid, true);
+  assert.strictEqual(Header.parseHeaderLines("X-Test: \tvalue").valid, true);
+  assert.strictEqual(Header.parseHeaderLines("X-Test:").valid, true);
 });
 
 test("drops invalid header values during defensive normalization", () => {
   assert.deepStrictEqual(
-    Shared.normalizeHeaderEntries([
+    Header.normalizeHeaderEntries([
       { id: "valid", name: "X-Valid", value: "yes" },
       { id: "invalid", name: "X-Invalid", value: "one\r\nX-Injected: yes" },
     ]),
@@ -1038,7 +1049,7 @@ test("drops invalid header values during defensive normalization", () => {
 });
 
 test("formats headers back to multiline text", () => {
-  const text = Shared.headersToMultilineText([
+  const text = Header.headersToMultilineText([
     {
       id: "header-1",
       name: "X-One",
@@ -1055,7 +1066,7 @@ test("formats headers back to multiline text", () => {
 });
 
 test("merges request headers with scoped precedence in one pass", () => {
-  const merged = Shared.mergeRequestHeaders(
+  const merged = Header.mergeRequestHeaders(
     [
       { name: "X-Global", value: "old-global" },
       { name: "X-Scoped", value: "old-scoped-1" },
@@ -1078,7 +1089,7 @@ test("merges request headers with scoped precedence in one pass", () => {
 });
 
 test("merges request headers with a compiled header plan", () => {
-  const plan = Shared.compileHeaderPlan(
+  const plan = Header.compileHeaderPlan(
     [{ id: "g1", name: "X-Global", value: "global" }],
     [
       { id: "s1", name: "X-Scoped", value: "scoped" },
@@ -1086,7 +1097,7 @@ test("merges request headers with a compiled header plan", () => {
     ],
     "cyan",
   );
-  const merged = Shared.mergeRequestHeadersWithCompiledPlan(
+  const merged = Header.mergeRequestHeadersWithCompiledPlan(
     [
       { name: "X-Global", value: "old-global" },
       { name: "X-Scoped", value: "old-scoped-1" },
@@ -1105,12 +1116,12 @@ test("merges request headers with a compiled header plan", () => {
 });
 
 test("merges request headers with a single compiled header plan", () => {
-  const plan = Shared.compileHeaderPlan(
+  const plan = Header.compileHeaderPlan(
     [],
     [{ id: "s1", name: "X-Scoped", value: "scoped" }],
     "",
   );
-  const merged = Shared.mergeRequestHeadersWithCompiledPlan(
+  const merged = Header.mergeRequestHeadersWithCompiledPlan(
     [
       { name: "X-Scoped", value: "old-scoped-1" },
       { name: "Accept", value: "*/*" },
@@ -1126,12 +1137,12 @@ test("merges request headers with a single compiled header plan", () => {
 });
 
 test("appends a single compiled header plan when request has no match", () => {
-  const plan = Shared.compileHeaderPlan(
+  const plan = Header.compileHeaderPlan(
     [],
     [{ id: "s1", name: "X-Scoped", value: "scoped" }],
     "",
   );
-  const merged = Shared.mergeRequestHeadersWithCompiledPlan(
+  const merged = Header.mergeRequestHeadersWithCompiledPlan(
     [{ name: "Accept", value: "*/*" }],
     plan,
   );
@@ -1143,7 +1154,7 @@ test("appends a single compiled header plan when request has no match", () => {
 });
 
 test("merges request headers with a small compiled header plan", () => {
-  const plan = Shared.compileHeaderPlan(
+  const plan = Header.compileHeaderPlan(
     [],
     [
       { id: "s1", name: "X-One", value: "one" },
@@ -1152,7 +1163,7 @@ test("merges request headers with a small compiled header plan", () => {
     ],
     "",
   );
-  const merged = Shared.mergeRequestHeadersWithCompiledPlan(
+  const merged = Header.mergeRequestHeadersWithCompiledPlan(
     [
       { name: "X-Two", value: "old-two-1" },
       { name: "Accept", value: "*/*" },
@@ -1171,17 +1182,17 @@ test("merges request headers with a small compiled header plan", () => {
 });
 
 test("maps Firefox container colors to PwnFox header values", () => {
-  assert.strictEqual(Shared.getPwnFoxColorValue("turquoise"), "cyan");
-  assert.strictEqual(Shared.getPwnFoxColorValue("cyan"), "cyan");
-  assert.strictEqual(Shared.getPwnFoxColorValue("purple"), "magenta");
-  assert.strictEqual(Shared.getPwnFoxColorValue("violet"), "magenta");
-  assert.strictEqual(Shared.getPwnFoxColorValue("pink"), "pink");
-  assert.strictEqual(Shared.getPwnFoxColorValue("toolbar"), "gray");
-  assert.strictEqual(Shared.getPwnFoxColorValue("gray"), "gray");
+  assert.strictEqual(Header.getPwnFoxColorValue("turquoise"), "cyan");
+  assert.strictEqual(Header.getPwnFoxColorValue("cyan"), "cyan");
+  assert.strictEqual(Header.getPwnFoxColorValue("purple"), "magenta");
+  assert.strictEqual(Header.getPwnFoxColorValue("violet"), "magenta");
+  assert.strictEqual(Header.getPwnFoxColorValue("pink"), "pink");
+  assert.strictEqual(Header.getPwnFoxColorValue("toolbar"), "gray");
+  assert.strictEqual(Header.getPwnFoxColorValue("gray"), "gray");
 });
 
 test("derives slot metadata from live container order", () => {
-  const slots = Shared.getContainerSlots([
+  const slots = getContainerSlots([
     {
       cookieStoreId: "firefox-container-1",
       name: "Work",
@@ -1205,7 +1216,7 @@ test("derives slot metadata from live container order", () => {
     [
       {
         slot: 0,
-        id: Shared.FIREFOX_DEFAULT_CONTAINER,
+        id: FIREFOX_DEFAULT_CONTAINER,
         supportsShortcuts: true,
       },
       { slot: 1, id: "firefox-container-1", supportsShortcuts: true },
@@ -1215,19 +1226,19 @@ test("derives slot metadata from live container order", () => {
 });
 
 test("default bypass hosts stay independent across proxies and saved configurations", () => {
-  const config = Shared.normalizeConfig({ proxies: [{ id: "p1" }, { id: "p2" }] });
-  const saved = Shared.normalizeConfig(config);
+  const config = Config.normalizeConfig({ proxies: [{ id: "p1" }, { id: "p2" }] });
+  const saved = Config.normalizeConfig(config);
   const custom = saved.proxies[0].bypass.customHosts;
   assert.notStrictEqual(custom, config.proxies[0].bypass.customHosts);
   custom[0] = "OWNER.EXAMPLE";
-  assert.deepStrictEqual(saved.proxies[1].bypass.customHosts, Shared.DEFAULT_TELEMETRY_HOSTS);
-  const changed = Shared.normalizeConfig(saved).proxies[0].bypass.customHosts;
+  assert.deepStrictEqual(saved.proxies[1].bypass.customHosts, Proxies.DEFAULT_TELEMETRY_HOSTS);
+  const changed = Config.normalizeConfig(saved).proxies[0].bypass.customHosts;
   assert.ok(changed.includes("owner.example"));
-  assert.ok(!changed.includes(Shared.DEFAULT_TELEMETRY_HOSTS[0]));
+  assert.ok(!changed.includes(Proxies.DEFAULT_TELEMETRY_HOSTS[0]));
 });
 
 test("cleans removed container references", () => {
-  const cleaned = Shared.cleanupRemovedContainer(
+  const cleaned = Config.cleanupRemovedContainer(
     {
       containerSettings: {
         "firefox-container-1": {
@@ -1243,7 +1254,7 @@ test("cleans removed container references", () => {
 });
 
 test("cleans removed proxy references", () => {
-  const cleaned = Shared.cleanupRemovedProxy(
+  const cleaned = Config.cleanupRemovedProxy(
     {
       proxies: [{ id: "proxy-1", type: "http", host: "127.0.0.1", port: 8080 }],
       containerSettings: {
@@ -1261,22 +1272,22 @@ test("cleans removed proxy references", () => {
 });
 
 test("accepts only reopenable tab urls", () => {
-  assert.strictEqual(Shared.canReopenTabUrl("https://example.com"), true);
-  assert.strictEqual(Shared.canReopenTabUrl("http://example.com"), true);
-  assert.strictEqual(Shared.canReopenTabUrl("about:blank"), false);
-  assert.strictEqual(Shared.canReopenTabUrl("file:///tmp/a.txt"), false);
+  assert.strictEqual(canReopenTabUrl("https://example.com"), true);
+  assert.strictEqual(canReopenTabUrl("http://example.com"), true);
+  assert.strictEqual(canReopenTabUrl("about:blank"), false);
+  assert.strictEqual(canReopenTabUrl("file:///tmp/a.txt"), false);
 });
 
 test("validates actionable and reopenable active tabs", () => {
   assert.deepStrictEqual(
-    Shared.getActionableTabValidation(null, "moz-extension://test/"),
+    getActionableTabValidation(null, "moz-extension://test/"),
     {
       valid: false,
       reason: "No active browser tab found in the current window",
     },
   );
   assert.deepStrictEqual(
-    Shared.getActionableTabValidation(
+    getActionableTabValidation(
       { active: true, url: "moz-extension://test/options/app.html" },
       "moz-extension://test/",
     ),
@@ -1286,7 +1297,7 @@ test("validates actionable and reopenable active tabs", () => {
     },
   );
   assert.deepStrictEqual(
-    Shared.getActionableTabValidation(
+    getActionableTabValidation(
       { active: true, url: "about:blank" },
       "moz-extension://test/",
     ),
@@ -1296,7 +1307,7 @@ test("validates actionable and reopenable active tabs", () => {
     },
   );
   assert.deepStrictEqual(
-    Shared.getReopenableTabValidation(
+    getReopenableTabValidation(
       { active: true, url: "https://example.com" },
       "moz-extension://test/",
     ),
@@ -1308,15 +1319,15 @@ test("validates actionable and reopenable active tabs", () => {
 });
 
 test("supports proxy auth only for http and https proxies", () => {
-  assert.strictEqual(Shared.supportsProxyAuth({ type: "http" }), true);
-  assert.strictEqual(Shared.supportsProxyAuth({ type: "https" }), true);
-  assert.strictEqual(Shared.supportsProxyAuth({ type: "socks" }), false);
-  assert.strictEqual(Shared.supportsProxyAuth({ type: "socks4" }), false);
-  assert.strictEqual(Shared.supportsProxyAuth({ type: "socks4a" }), false);
+  assert.strictEqual(Proxies.supportsProxyAuth({ type: "http" }), true);
+  assert.strictEqual(Proxies.supportsProxyAuth({ type: "https" }), true);
+  assert.strictEqual(Proxies.supportsProxyAuth({ type: "socks" }), false);
+  assert.strictEqual(Proxies.supportsProxyAuth({ type: "socks4" }), false);
+  assert.strictEqual(Proxies.supportsProxyAuth({ type: "socks4a" }), false);
 });
 
 test("migrates legacy bypass settings onto each proxy", () => {
-  const config = Shared.normalizeConfig({
+  const config = Config.normalizeConfig({
     bypass: {
       optionsMethod: true,
       customEnabled: true,
@@ -1330,15 +1341,15 @@ test("migrates legacy bypass settings onto each proxy", () => {
   assert.deepStrictEqual(config.proxies[0].bypass, {
     optionsMethod: true,
     customHostsEnabled: true,
-    customHosts: Shared.uniqueSortedHosts(
-      [...Shared.DEFAULT_TELEMETRY_HOSTS, "internal.test"],
-      Shared.DEFAULT_TELEMETRY_HOSTS,
+    customHosts: Hosts.uniqueSortedHosts(
+      [...Proxies.DEFAULT_TELEMETRY_HOSTS, "internal.test"],
+      Proxies.DEFAULT_TELEMETRY_HOSTS,
     ),
   });
 });
 
 test("keeps explicit custom bypass hosts exactly as saved", () => {
-  const proxy = Shared.normalizeProxy({
+  const proxy = Proxies.normalizeProxy({
     id: "proxy-1",
     type: "http",
     host: "127.0.0.1",
@@ -1357,7 +1368,7 @@ test("keeps explicit custom bypass hosts exactly as saved", () => {
 });
 
 test("compiles bypass rules with exact host, subdomains and OPTIONS", () => {
-  const matcher = Shared.compileBypassMatcher({
+  const matcher = Proxies.compileBypassMatcher({
     optionsMethod: true,
     customHostsEnabled: true,
     customHosts: ["example.com", "internal.test"],

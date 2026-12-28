@@ -1,3 +1,4 @@
+import { FIREFOX_DEFAULT_CONTAINER, createContainerLookup } from "./containers.js";
 import { createId } from "./ids.js";
 import { normalizeText } from "./values.js";
 
@@ -386,4 +387,62 @@ export function mergeRequestHeaders(requestHeaders, overrideHeaders) {
     requestHeaders,
     compileHeaderPlan([], overrideHeaders, ""),
   );
+}
+
+const FIREFOX_TO_PWNFOX_COLORS = {
+  blue: "blue",
+  turquoise: "cyan",
+  cyan: "cyan",
+  green: "green",
+  yellow: "yellow",
+  orange: "orange",
+  red: "red",
+  pink: "pink",
+  purple: "magenta",
+  violet: "magenta",
+  toolbar: "gray",
+  gray: "gray",
+};
+
+export function getPwnFoxColorValue(firefoxColor) {
+  return FIREFOX_TO_PWNFOX_COLORS[normalizeText(firefoxColor)] || "";
+}
+
+export function compileHeaderRuntime(config, containers) {
+  const containerLookup = createContainerLookup(containers);
+  const relevantContainerIds = new Set([
+    FIREFOX_DEFAULT_CONTAINER,
+    ...Object.keys(containerLookup),
+    ...Object.keys(config.containerSettings),
+  ]);
+  const headerRuntime = {
+    planByContainerId: {},
+    hasAnyWork: false,
+  };
+
+  relevantContainerIds.forEach((cookieStoreId) => {
+    const setting = config.containerSettings[cookieStoreId];
+    let pwnFoxValue = "";
+
+    if (
+      setting?.pwnFoxColorEnabled &&
+      cookieStoreId !== FIREFOX_DEFAULT_CONTAINER &&
+      containerLookup[cookieStoreId]
+    ) {
+      pwnFoxValue = getPwnFoxColorValue(containerLookup[cookieStoreId].color);
+    }
+
+    const headerPlan = compileHeaderPlan(
+      config.globalHeaders,
+      setting?.headers || [],
+      pwnFoxValue,
+    );
+    if (headerPlan) {
+      headerRuntime.planByContainerId[cookieStoreId] = headerPlan;
+    }
+  });
+
+  headerRuntime.hasAnyWork =
+    Object.keys(headerRuntime.planByContainerId).length > 0;
+  return headerRuntime;
 }

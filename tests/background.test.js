@@ -1,6 +1,14 @@
 import assert from "node:assert";
 import test from "node:test";
-import Shared from "../utils/shared.js";
+import * as Config from "../domain/config.js";
+import { FIREFOX_DEFAULT_CONTAINER } from "../domain/containers.js";
+import { compileProxyPlan, normalizeProxy } from "../domain/proxies.js";
+import {
+  captureShortcutFromEventData,
+  getOpenContainerSlotCommandName,
+  getShortcutActivationIssue,
+} from "../domain/shortcuts.js";
+import { getTabPlacementValidation } from "../domain/tabs.js";
 import { createBackgroundApp } from "../background/app.js";
 import { createBlockedPageStore } from "../background/blocked-page-store.js";
 import { createTabActions } from "../background/tab-actions.js";
@@ -189,7 +197,6 @@ function loadBackgroundModule() {
   };
 
   const background = createBackgroundApp({
-    Shared,
     browser: browserMock,
   });
 
@@ -224,7 +231,7 @@ test("registers all network listeners synchronously and only once", () => {
     );
 
     ctx.background.setContainerCache([]);
-    ctx.background.state.config = Shared.normalizeConfig({ hostRules: [] });
+    ctx.background.state.config = Config.normalizeConfig({ hostRules: [] });
     ctx.background.rebuildRuntime();
     assert.strictEqual(ctx.browserMock.proxy.onRequest.listeners.length, 1);
     assert.strictEqual(
@@ -282,7 +289,7 @@ test("waits for background initialization before handling commands", async () =>
       {
         id: 7,
         active: true,
-        cookieStoreId: Shared.FIREFOX_DEFAULT_CONTAINER,
+        cookieStoreId: FIREFOX_DEFAULT_CONTAINER,
         index: 0,
         pinned: false,
         url: "https://example.com/",
@@ -296,7 +303,7 @@ test("waits for background initialization before handling commands", async () =>
     const commandListener =
       ctx.browserMock.commands.onCommand.listeners[0].listener;
     const pendingCommand = commandListener(
-      Shared.getOpenContainerSlotCommandName(1),
+      getOpenContainerSlotCommandName(1),
     );
 
     await Promise.resolve();
@@ -340,8 +347,8 @@ test("holds startup requests until the routing runtime is ready", async () => {
 
   try {
     ctx.background.bindBrowserEvents();
-    ctx.browserMock.storage.local.state[Shared.CONFIG_KEY] =
-      Shared.createConfigBundle({
+    ctx.browserMock.storage.local.state[Config.CONFIG_KEY] =
+      Config.createConfigBundle({
         proxies: [
           {
             id: "proxy-1",
@@ -390,10 +397,9 @@ test("holds startup requests until the routing runtime is ready", async () => {
 });
 
 test("fails closed when routing initialization cannot complete", async () => {
-  const state = createBackgroundState(Shared);
-  const requestContextCache = createRequestContextCache({ state, Shared });
+  const state = createBackgroundState();
+  const requestContextCache = createRequestContextCache({ state });
   const handlers = createRequestHandlers({
-    Shared,
     blockedPageStore: {},
     constants: {
       PROXY_CONNECTION_ISOLATION_PREFIX: "firefox-privacy-containers",
@@ -449,7 +455,7 @@ test("returns a terminal isolated proxy chain with minimal failure quarantine", 
 
   try {
     ctx.background.setContainerCache([]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       proxies: [
         {
           id: "proxy-1",
@@ -500,7 +506,7 @@ test("recovers a missing request container from the tracked tab", () => {
         cookieStoreId: "firefox-container-1",
       },
     ]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       proxies: [
         {
           id: "proxy-1",
@@ -546,7 +552,7 @@ test("uses explicit direct routing only for unassigned or bypassed requests", ()
 
   try {
     ctx.background.setContainerCache([]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       proxies: [
         {
           id: "proxy-1",
@@ -599,11 +605,10 @@ test("uses explicit direct routing only for unassigned or bypassed requests", ()
 
 test("routes from compiled proxy state without consulting raw config", () => {
   const ctx = loadBackgroundModule();
-  const originalResolver = Shared.resolveProxyAssignment;
 
   try {
     ctx.background.setContainerCache([]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       proxies: [
         { id: "proxy-1", type: "http", host: "127.0.0.1", port: 8080 },
       ],
@@ -612,9 +617,9 @@ test("routes from compiled proxy state without consulting raw config", () => {
       },
     });
     ctx.background.rebuildRuntime();
-    Shared.resolveProxyAssignment = () => {
-      throw new Error("raw configuration was consulted");
-    };
+    Object.defineProperty(ctx.background.state, "config", {
+      get() { throw new Error("raw configuration was consulted"); },
+    });
 
     const result = ctx.background.setProxy({
       url: "https://example.com/",
@@ -625,7 +630,6 @@ test("routes from compiled proxy state without consulting raw config", () => {
     assert.strictEqual(result[0].host, "127.0.0.1");
     assert.strictEqual(result[0].port, 8080);
   } finally {
-    Shared.resolveProxyAssignment = originalResolver;
     ctx.cleanup();
   }
 });
@@ -635,7 +639,7 @@ test("cancels requests when Firefox did not apply the computed proxy route", () 
 
   try {
     ctx.background.setContainerCache([]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       proxies: [
         {
           id: "proxy-1",
@@ -697,7 +701,7 @@ test("accepts the Firefox proxy type compiled for SOCKS4a routes", () => {
 
   try {
     ctx.background.setContainerCache([]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       proxies: [
         {
           id: "proxy-1",
@@ -771,7 +775,7 @@ test("cancels SOCKS requests when Firefox applies the wrong DNS mode", () => {
 
     try {
       ctx.background.setContainerCache([]);
-      ctx.background.state.config = Shared.normalizeConfig({
+      ctx.background.state.config = Config.normalizeConfig({
         proxies: [
           {
             id: "proxy-1",
@@ -832,7 +836,7 @@ test("blocks requests when a container references an invalid proxy", () => {
   try {
     ctx.background.bindBrowserEvents();
     ctx.background.setContainerCache([]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       proxies: [
         {
           id: "proxy-1",
@@ -880,7 +884,7 @@ test("redirects blocked main_frame requests and cancels subresources", async () 
 
   try {
     ctx.background.setContainerCache([]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       hostRules: [
         {
           id: "rule-1",
@@ -930,7 +934,7 @@ test("automatically reopens blocked main_frame requests when exactly one allowed
         iconUrl: "work.svg",
       },
     ]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       hostRules: [
         {
           id: "rule-1",
@@ -1002,7 +1006,7 @@ test("does not auto-reopen a navigation that is no longer blocked", async () => 
         iconUrl: "work.svg",
       },
     ]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       hostRules: [
         {
           id: "rule-1",
@@ -1028,7 +1032,7 @@ test("does not auto-reopen a navigation that is no longer blocked", async () => 
       cookieStoreId: "firefox-container-9",
       tabId: 7,
     });
-    ctx.background.state.config = Shared.normalizeConfig({ hostRules: [] });
+    ctx.background.state.config = Config.normalizeConfig({ hostRules: [] });
     ctx.background.rebuildRuntime();
 
     assert.deepStrictEqual(await pendingResult, {});
@@ -1058,7 +1062,7 @@ test("uses the current allowed container for an automatic reopen", async () => {
         iconUrl: "personal.svg",
       },
     ]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       hostRules: [
         {
           id: "rule-1",
@@ -1084,7 +1088,7 @@ test("uses the current allowed container for an automatic reopen", async () => {
       cookieStoreId: "firefox-container-9",
       tabId: 7,
     });
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       hostRules: [
         {
           id: "rule-2",
@@ -1130,7 +1134,7 @@ test("redirects to the blocked page when auto-reopen is no longer unambiguous", 
         iconUrl: "personal.svg",
       },
     ]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       hostRules: [
         {
           id: "rule-1",
@@ -1150,7 +1154,7 @@ test("redirects to the blocked page when auto-reopen is no longer unambiguous", 
       cookieStoreId: "firefox-container-9",
       tabId: 7,
     });
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       hostRules: [
         {
           id: "rule-2",
@@ -1191,7 +1195,7 @@ test("removes the created tab before falling back from a failed auto-reopen", as
         iconUrl: "work.svg",
       },
     ]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       hostRules: [
         {
           id: "rule-1",
@@ -1253,7 +1257,7 @@ test("does not fall back after an auto-reopen notification failure", async () =>
         iconUrl: "work.svg",
       },
     ]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       hostRules: [
         {
           id: "rule-1",
@@ -1303,7 +1307,7 @@ test("treats missing cookieStoreId as the default container", () => {
 
   try {
     ctx.background.setContainerCache([]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       hostRules: [
         {
           id: "rule-1",
@@ -1311,7 +1315,7 @@ test("treats missing cookieStoreId as the default container", () => {
           enabled: true,
           mode: "blacklist",
           patterns: ["example.com"],
-          exceptions: [Shared.FIREFOX_DEFAULT_CONTAINER],
+          exceptions: [FIREFOX_DEFAULT_CONTAINER],
         },
       ],
     });
@@ -1334,7 +1338,7 @@ test("ignores disabled host rules at runtime", () => {
 
   try {
     ctx.background.setContainerCache([]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       hostRules: [
         {
           id: "rule-1",
@@ -1369,7 +1373,7 @@ test("updates all badges from the tracked tab cache without querying tabs again"
   const ctx = loadBackgroundModule();
 
   try {
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       proxies: [
         {
           id: "proxy-1",
@@ -1387,7 +1391,7 @@ test("updates all badges from the tracked tab cache without querying tabs again"
     ctx.background.rebuildRuntime();
     ctx.background.setTrackedTabs([
       { id: 1, cookieStoreId: "firefox-container-1" },
-      { id: 2, cookieStoreId: Shared.FIREFOX_DEFAULT_CONTAINER },
+      { id: 2, cookieStoreId: FIREFOX_DEFAULT_CONTAINER },
     ]);
     ctx.browserMock.tabs.queried = 0;
 
@@ -1407,7 +1411,7 @@ test("updates only tracked tabs for the affected containers without querying tab
   const ctx = loadBackgroundModule();
 
   try {
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       proxies: [
         {
           id: "proxy-1",
@@ -1425,7 +1429,7 @@ test("updates only tracked tabs for the affected containers without querying tab
     ctx.background.rebuildRuntime();
     ctx.background.setTrackedTabs([
       { id: 1, cookieStoreId: "firefox-container-1" },
-      { id: 2, cookieStoreId: Shared.FIREFOX_DEFAULT_CONTAINER },
+      { id: 2, cookieStoreId: FIREFOX_DEFAULT_CONTAINER },
       { id: 3, cookieStoreId: "firefox-container-1" },
     ]);
     ctx.browserMock.tabs.queried = 0;
@@ -1509,12 +1513,12 @@ test("parses request targets only when routing needs the host", () => {
   const ctx = loadBackgroundModule();
 
   try {
-    ctx.background.state.config = Shared.normalizeConfig({ hostRules: [] });
+    ctx.background.state.config = Config.normalizeConfig({ hostRules: [] });
     ctx.background.rebuildRuntime();
     const directRequest = {
       url: "https://example.com/direct",
       method: "GET",
-      cookieStoreId: Shared.FIREFOX_DEFAULT_CONTAINER,
+      cookieStoreId: FIREFOX_DEFAULT_CONTAINER,
       requestId: "direct-request",
       type: "xmlhttprequest",
     };
@@ -1530,7 +1534,7 @@ test("parses request targets only when routing needs the host", () => {
       false,
     );
 
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       hostRules: [
         {
           id: "rule-1",
@@ -1564,7 +1568,7 @@ test("reuses cached request contexts across runtime listeners for the same reque
 
   try {
     ctx.background.setContainerCache([]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       proxies: [
         {
           id: "proxy-1",
@@ -1621,7 +1625,7 @@ test("keeps the previous request context hot across one interleaved request", ()
 
   try {
     ctx.background.setContainerCache([]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       proxies: [
         {
           id: "proxy-1",
@@ -1709,7 +1713,7 @@ test("serves blocked-page payloads from stored snapshots even after config chang
         iconUrl: "admin.svg",
       },
     ]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       hostRules: [
         {
           id: "rule-1",
@@ -1731,7 +1735,7 @@ test("serves blocked-page payloads from stored snapshots even after config chang
     });
     const entryId = getBlockedEntryId(redirect.redirectUrl);
 
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       hostRules: [],
     });
     ctx.background.rebuildRuntime();
@@ -1779,7 +1783,7 @@ test("revalidates blocked-page actions against current Host Rules", async () => 
         iconUrl: "admin.svg",
       },
     ]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       hostRules: [
         {
           id: "rule-1",
@@ -1807,7 +1811,7 @@ test("revalidates blocked-page actions against current Host Rules", async () => 
       ["Work", "Admin"],
     );
 
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       hostRules: [
         {
           id: "rule-2",
@@ -1984,7 +1988,6 @@ test("purges invalid, stale and excess blocked-page session contexts", async () 
     },
   };
   const store = createBlockedPageStore({
-    Shared,
     browser,
     constants: {
       BLOCKED_PAGE_ENTRY_TTL_MS: 1_000,
@@ -2025,7 +2028,7 @@ test("annotates blocked-page containers when live names are ambiguous", async ()
         iconUrl: "work-2.svg",
       },
     ]);
-    ctx.background.state.config = Shared.normalizeConfig({
+    ctx.background.state.config = Config.normalizeConfig({
       hostRules: [
         {
           id: "rule-1",
@@ -2328,7 +2331,7 @@ test("rejects reopening blocked urls in unauthorized containers", async () => {
 test("deduplicates only the same pending auto-reopen navigation", async () => {
   const state = {
     blockedPageEntries: new Map(),
-    runtime: Shared.compileRuntime(
+    runtime: Config.compileRuntime(
       {
         hostRules: [
           {
@@ -2390,7 +2393,6 @@ test("deduplicates only the same pending auto-reopen navigation", async () => {
     },
   };
   const blockedPageStore = createBlockedPageStore({
-    Shared,
     browser,
     constants: {
       BLOCKED_PAGE_ENTRY_TTL_MS: 5 * 60 * 1000,
@@ -2419,7 +2421,7 @@ test("deduplicates only the same pending auto-reopen navigation", async () => {
       },
     },
     state,
-    tabActions: createTabActions({ Shared, browser }),
+    tabActions: createTabActions({ browser }),
   });
 
   const decision = {
@@ -2466,12 +2468,12 @@ test("deduplicates only the same pending auto-reopen navigation", async () => {
 });
 
 test("validates tab placement separately from web page actions", () => {
-  assert.deepStrictEqual(Shared.getTabPlacementValidation(null), {
+  assert.deepStrictEqual(getTabPlacementValidation(null), {
     valid: false,
     reason: "No active browser tab found in the current window",
   });
   assert.deepStrictEqual(
-    Shared.getTabPlacementValidation({
+    getTabPlacementValidation({
       active: true,
       url: "about:blank",
     }),
@@ -2484,7 +2486,7 @@ test("validates tab placement separately from web page actions", () => {
 
 test("captures shortcuts from supported key events", () => {
   assert.strictEqual(
-    Shared.captureShortcutFromEventData({
+    captureShortcutFromEventData({
       ctrlKey: true,
       altKey: true,
       shiftKey: false,
@@ -2496,7 +2498,7 @@ test("captures shortcuts from supported key events", () => {
   );
 
   assert.strictEqual(
-    Shared.captureShortcutFromEventData({
+    captureShortcutFromEventData({
       ctrlKey: true,
       altKey: false,
       shiftKey: false,
@@ -2508,7 +2510,7 @@ test("captures shortcuts from supported key events", () => {
   );
 
   assert.strictEqual(
-    Shared.captureShortcutFromEventData({
+    captureShortcutFromEventData({
       ctrlKey: true,
       altKey: false,
       shiftKey: false,
@@ -2520,7 +2522,7 @@ test("captures shortcuts from supported key events", () => {
   );
 
   assert.strictEqual(
-    Shared.captureShortcutFromEventData({
+    captureShortcutFromEventData({
       ctrlKey: false,
       altKey: false,
       shiftKey: false,
@@ -2534,17 +2536,17 @@ test("captures shortcuts from supported key events", () => {
 
 test("reports shortcut activation conflicts explicitly", () => {
   assert.strictEqual(
-    Shared.getShortcutActivationIssue("Ctrl+Alt+A", "Ctrl+Alt+A"),
+    getShortcutActivationIssue("Ctrl+Alt+A", "Ctrl+Alt+A"),
     "",
   );
   assert.strictEqual(
-    Shared.getShortcutActivationIssue("Ctrl+Alt+A", ""),
+    getShortcutActivationIssue("Ctrl+Alt+A", ""),
     'Firefox did not activate "Ctrl+Alt+A". It likely conflicts with the browser or another add-on.',
   );
 });
 
 test("compiles runtime state for proxies, headers and PwnFox", () => {
-  const runtime = Shared.compileRuntime(
+  const runtime = Config.compileRuntime(
     {
       proxies: [
         {
@@ -2559,7 +2561,7 @@ test("compiles runtime state for proxies, headers and PwnFox", () => {
       ],
       globalHeaders: [{ id: "g1", name: "X-Global", value: "1" }],
       containerSettings: {
-        [Shared.FIREFOX_DEFAULT_CONTAINER]: {
+        [FIREFOX_DEFAULT_CONTAINER]: {
           headers: [{ id: "d1", name: "X-Default", value: "yes" }],
         },
         "firefox-container-1": {
@@ -2583,7 +2585,7 @@ test("compiles runtime state for proxies, headers and PwnFox", () => {
   assert.strictEqual(runtime.headerRuntime.hasAnyWork, true);
   assert.strictEqual(runtime.proxyRuntime.hasAnyAuthAssignments, true);
   assert.deepStrictEqual(runtime.shortcutRuntime.containerIdBySlot, [
-    Shared.FIREFOX_DEFAULT_CONTAINER,
+    FIREFOX_DEFAULT_CONTAINER,
     "firefox-container-1",
   ]);
   assert.deepStrictEqual(runtime.proxyRuntime.proxiedContainerIds, [
@@ -2607,7 +2609,7 @@ test("compiles runtime state for proxies, headers and PwnFox", () => {
     { username: "user", password: "secret" },
   );
   assert.deepStrictEqual(
-    runtime.headerRuntime.planByContainerId[Shared.FIREFOX_DEFAULT_CONTAINER].headers,
+    runtime.headerRuntime.planByContainerId[FIREFOX_DEFAULT_CONTAINER].headers,
     [
       { id: "g1", name: "X-Global", value: "1" },
       { id: "d1", name: "X-Default", value: "yes" },
@@ -2629,7 +2631,7 @@ test("compiles runtime state for proxies, headers and PwnFox", () => {
 });
 
 test("does not mark proxy auth active without credentials", () => {
-  const runtime = Shared.compileRuntime(
+  const runtime = Config.compileRuntime(
     {
       proxies: [
         {
@@ -2657,7 +2659,6 @@ test("does not mark proxy auth active without credentials", () => {
 
 test("provides proxy auth for the default container", () => {
   const handlers = createRequestHandlers({
-    Shared,
     blockedPageStore: {},
     constants: {},
     requestContextCache: {},
@@ -2665,7 +2666,7 @@ test("provides proxy auth for the default container", () => {
       runtime: {
         proxyRuntime: {
           planByContainerId: {
-            [Shared.FIREFOX_DEFAULT_CONTAINER]: {
+            [FIREFOX_DEFAULT_CONTAINER]: {
               host: "127.0.0.1",
               port: 8080,
               type: "http",
@@ -2699,7 +2700,7 @@ test("provides proxy auth for the default container", () => {
 });
 
 test("blocks containers assigned to incomplete proxies at runtime", () => {
-  const runtime = Shared.compileRuntime(
+  const runtime = Config.compileRuntime(
     {
       proxies: [
         {
@@ -2740,8 +2741,8 @@ test("blocks containers assigned to incomplete proxies at runtime", () => {
 });
 
 test("marks direct proxy plans that do not need per-request URL parsing", () => {
-  const fastPlan = Shared.compileProxyPlan(
-    Shared.normalizeProxy({
+  const fastPlan = compileProxyPlan(
+    normalizeProxy({
       id: "proxy-1",
       type: "http",
       host: "127.0.0.1",
@@ -2754,8 +2755,8 @@ test("marks direct proxy plans that do not need per-request URL parsing", () => 
       },
     }),
   );
-  const guardedPlan = Shared.compileProxyPlan(
-    Shared.normalizeProxy({
+  const guardedPlan = compileProxyPlan(
+    normalizeProxy({
       id: "proxy-2",
       type: "http",
       host: "127.0.0.1",

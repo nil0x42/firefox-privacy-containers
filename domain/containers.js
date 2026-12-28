@@ -105,3 +105,11 @@ export function getDuplicateLiveContainerGroups(containers) {
       containers: group,
     }));
 }
+
+export function compileShortcutRuntime(containers) {
+  return {
+    containerIdBySlot: getContainerSlots(containers).map(
+      (slotEntry) => slotEntry.cookieStoreId,
+    ),
+  };
+}

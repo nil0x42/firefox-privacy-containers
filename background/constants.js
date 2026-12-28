@@ -5,3 +5,9 @@ export const BLOCKED_PAGE_PATH = "blocked/blocked.html";
 export const BLOCKED_PAGE_STORAGE_PREFIX = "blockedContext:";
 export const BLOCKED_PAGE_ENTRY_TTL_MS = 5 * 60 * 1000;
 export const BLOCKED_PAGE_MAX_ENTRIES = 200;
+export const NETWORK_REQUEST_URL_PATTERNS = [
+  "http://*/*",
+  "https://*/*",
+  "ws://*/*",
+  "wss://*/*",
+];

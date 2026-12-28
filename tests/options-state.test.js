@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import Shared from "../utils/shared.js";
+import { createConfigBundle, createDefaultConfig } from "../domain/config.js";
+import { clone } from "../domain/values.js";
 import {
   createConfigDraftController,
   createOptionsState,
@@ -20,11 +21,11 @@ test("serializes a newer options draft behind an in-flight save", async () => {
     setStatus() {},
     timerApi: globalThis,
     async saveConfigBundle(expectedRevision, config) {
-      calls.push({ expectedRevision, config: Shared.clone(config) });
+      calls.push({ expectedRevision, config: clone(config) });
       if (calls.length === 1) {
         await firstSave;
       }
-      return Shared.createConfigBundle(config, {
+      return createConfigBundle(config, {
         revision: expectedRevision + 1,
       });
     },
@@ -92,25 +93,25 @@ test("reconciles the newest remote revision received during a save", async () =>
     timerApi: globalThis,
     async saveConfigBundle(expectedRevision, config) {
       await saveReady;
-      return Shared.createConfigBundle(config, {
+      return createConfigBundle(config, {
         revision: expectedRevision + 1,
       });
     },
   });
   controller.syncDraftWithPersistedBundle(
-    Shared.createConfigBundle(Shared.createDefaultConfig(), { revision: 10 }),
+    createConfigBundle(createDefaultConfig(), { revision: 10 }),
   );
   controller.markDraftDirty();
   const saving = controller.flushConfigSave();
   await Promise.resolve();
 
-  const remoteConfig = Shared.createDefaultConfig();
+  const remoteConfig = createDefaultConfig();
   remoteConfig.globalHeaders = [
     { id: "remote", name: "X-Remote", value: "12" },
   ];
   assert.equal(
     controller.receiveRemoteBundle(
-      Shared.createConfigBundle(remoteConfig, { revision: 12 }),
+      createConfigBundle(remoteConfig, { revision: 12 }),
     ),
     "deferred",
   );
@@ -142,13 +143,13 @@ test("blocks a newer local draft when a remote save wins concurrently", async ()
     timerApi: globalThis,
     async saveConfigBundle(expectedRevision, config) {
       await saveReady;
-      return Shared.createConfigBundle(config, {
+      return createConfigBundle(config, {
         revision: expectedRevision + 1,
       });
     },
   });
   controller.syncDraftWithPersistedBundle(
-    Shared.createConfigBundle(Shared.createDefaultConfig(), { revision: 20 }),
+    createConfigBundle(createDefaultConfig(), { revision: 20 }),
   );
   controller.markDraftDirty();
   const saving = controller.flushConfigSave();
@@ -159,7 +160,7 @@ test("blocks a newer local draft when a remote save wins concurrently", async ()
   ];
   controller.markDraftDirty();
   controller.receiveRemoteBundle(
-    Shared.createConfigBundle(Shared.createDefaultConfig(), { revision: 22 }),
+    createConfigBundle(createDefaultConfig(), { revision: 22 }),
   );
 
   finishSave();

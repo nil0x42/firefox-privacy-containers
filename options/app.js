@@ -1,4 +1,8 @@
-import Shared from "../utils/shared.js";
+import * as Config from "../domain/config.js";
+import { headersToMultilineText, parseHeaderLines } from "../domain/headers.js";
+import * as HostRules from "../domain/host-rules.js";
+import * as Proxies from "../domain/proxies.js";
+import { clone } from "../domain/values.js";
 import ConfigTransfer from "./config-transfer.js";
 import IdentityChoices from "./contextual-identities.js";
 import {
@@ -183,8 +187,8 @@ function buildTabSummaries(config, containers) {
 
   const countsByTabId = {
     containers: { activeCount: (containers?.length || 0) + 1, draftCount: 0 },
-    proxies: countCards(config?.proxies, Shared.getProxyStatus),
-    "host-rules": countCards(config?.hostRules, Shared.getHostRuleStatus),
+    proxies: countCards(config?.proxies, Proxies.getProxyStatus),
+    "host-rules": countCards(config?.hostRules, HostRules.getHostRuleStatus),
   };
 
   return OptionsUi.TAB_DEFINITIONS.map((tab) => {
@@ -207,7 +211,7 @@ function shouldShowExternalContainerGuessWarning(config, containers) {
       .filter(Boolean),
   );
 
-  return Shared.normalizeHostRules(config?.hostRules).some((rule) => {
+  return HostRules.normalizeHostRules(config?.hostRules).some((rule) => {
     if (!rule.enabled || !rule.patterns.length) {
       return false;
     }
@@ -215,8 +219,8 @@ function shouldShowExternalContainerGuessWarning(config, containers) {
     const exceptionIds = new Set(rule.exceptions);
     const isDefaultBlocked =
       rule.mode === "blacklist"
-        ? !exceptionIds.has(Shared.FIREFOX_DEFAULT_CONTAINER)
-        : exceptionIds.has(Shared.FIREFOX_DEFAULT_CONTAINER);
+        ? !exceptionIds.has(Container.FIREFOX_DEFAULT_CONTAINER)
+        : exceptionIds.has(Container.FIREFOX_DEFAULT_CONTAINER);
     if (!isDefaultBlocked) {
       return false;
     }
@@ -744,7 +748,7 @@ function syncStatusBadgeSlot(slot, label, tone, isVisible) {
 }
 
 function normalizeVisibleContainerName(value) {
-  return Shared.normalizeContainerIdentityName(value);
+  return Container.normalizeContainerIdentityName(value);
 }
 
 function findContainerNameConflict(
@@ -813,7 +817,7 @@ function createAvailableNumberedName(prefix, existingCount, hasConflict) {
 }
 
 function findHostRuleNameConflict(name, excludedRuleId) {
-  const normalizedName = Shared.normalizeHostRuleName(name).toLowerCase();
+  const normalizedName = HostRules.normalizeHostRuleName(name).toLowerCase();
   if (!normalizedName) {
     return null;
   }
@@ -824,7 +828,7 @@ function findHostRuleNameConflict(name, excludedRuleId) {
         return false;
       }
 
-      return Shared.normalizeHostRuleName(rule.name).toLowerCase() === normalizedName;
+      return HostRules.normalizeHostRuleName(rule.name).toLowerCase() === normalizedName;
     }) || null
   );
 }
@@ -996,7 +1000,7 @@ function createContainerReferenceTag({
   if (iconUrl || icon) {
     const badge = document.createElement("span");
     badge.className = "host-rule-tag-icon host-rule-tag-glyph";
-    paintIdentity(badge, { icon, iconUrl, color, isDefault: cookieStoreId === Shared.FIREFOX_DEFAULT_CONTAINER }, state);
+    paintIdentity(badge, { icon, iconUrl, color, isDefault: cookieStoreId === Container.FIREFOX_DEFAULT_CONTAINER }, state);
     if (color) tag.style.setProperty("--tag-accent", badge.style.color);
     content.appendChild(badge);
   }
@@ -1270,7 +1274,7 @@ function getInternalShortcutConflictIssue(
 function ensureContainerSetting(cookieStoreId) {
   if (!state.config.containerSettings[cookieStoreId]) {
     state.config.containerSettings[cookieStoreId] =
-      Shared.createDefaultContainerSetting();
+      Config.createDefaultContainerSetting();
   }
 
   return state.config.containerSettings[cookieStoreId];
@@ -1288,7 +1292,7 @@ function pruneContainerSetting(cookieStoreId) {
 }
 
 function findProxyTitleConflict(title, excludedProxyId) {
-  const normalizedTitle = Shared.normalizeProxyTitleKey(title);
+  const normalizedTitle = Proxies.normalizeProxyTitleKey(title);
   if (!normalizedTitle) {
     return null;
   }
@@ -1299,7 +1303,7 @@ function findProxyTitleConflict(title, excludedProxyId) {
         return false;
       }
 
-      return Shared.normalizeProxyTitleKey(proxy.title) === normalizedTitle;
+      return Proxies.normalizeProxyTitleKey(proxy.title) === normalizedTitle;
     }) || null
   );
 }
@@ -1517,8 +1521,8 @@ async function moveContainerCard({ slotEntry, index, direction, card, event }) {
 async function createProxyAndFocus(options) {
   const activateTab = Boolean(options && options.activateTab);
   const title = getNextProxyGeneratedTitle();
-  const proxy = Shared.normalizeProxy({
-    id: Shared.createProxyId(),
+  const proxy = Proxies.normalizeProxy({
+    id: Proxies.createProxyId(),
     title,
     type: "http",
     host: "",
@@ -1541,8 +1545,8 @@ async function createProxyAndFocus(options) {
 
 async function createHostRuleAndFocus() {
   const title = getNextHostRuleGeneratedName();
-  const rule = Shared.normalizeHostRuleCard({
-    id: Shared.createHostRuleId(),
+  const rule = HostRules.normalizeHostRuleCard({
+    id: HostRules.createHostRuleId(),
     name: title,
     enabled: true,
     mode: "blacklist",
@@ -1798,7 +1802,7 @@ function getCurrentTransferSnapshot() {
     containerFingerprint: getContainerStateFingerprint(state.containers),
     commands: state.commands.slice(),
     shortcutFingerprint: getShortcutStateFingerprint(state.commands),
-    config: Shared.clone(state.config),
+    config: clone(state.config),
   };
 }
 
@@ -3435,7 +3439,7 @@ function renderGlobalOptions(root) {
   panel.classList.add("special-panel", "global-options-panel");
 
   const textarea = createTextarea(
-    Shared.headersToMultilineText(state.config.globalHeaders),
+    headersToMultilineText(state.config.globalHeaders),
     5,
   );
   textarea.placeholder = HEADER_TEXTAREA_PLACEHOLDER;
@@ -3548,7 +3552,7 @@ function bindHeaderTextarea(
   onLayoutChange,
 ) {
   textarea.oninput = () => {
-    const result = Shared.parseHeaderLines(textarea.value, currentHeaders(), prefix);
+    const result = parseHeaderLines(textarea.value, currentHeaders(), prefix);
 
     if (!result.valid) {
       errorNode.textContent = formatHeaderErrors(result.errors);
@@ -3596,7 +3600,7 @@ function appendContainerShortcutControls(slotEntry, group, root) {
 }
 
 function assertContainerCanBeDeleted(config, container) {
-  const hostRuleDependents = Shared.getDependentHostRuleNames(
+  const hostRuleDependents = HostRules.getDependentHostRuleNames(
     config,
     container.cookieStoreId,
   );
@@ -3619,8 +3623,8 @@ function createContainerCard(
     slotEntry.icon ||= state.iconChoices[0]?.icon || "";
     slotEntry.color ||= state.colorChoices[0]?.color || "";
   }
-  const setting = Shared.getContainerSetting(state.config, slotEntry.cookieStoreId);
-  const proxyAssignment = Shared.resolveProxyAssignment(
+  const setting = Config.getContainerSetting(state.config, slotEntry.cookieStoreId);
+  const proxyAssignment = Proxies.resolveProxyAssignment(
     state.config,
     slotEntry.cookieStoreId,
   );
@@ -3662,7 +3666,7 @@ function createContainerCard(
     const badge = document.createElement("span");
     badge.className = "identity-badge duplicate-name-badge";
     badge.textContent = "Duplicate name";
-    badge.title = `Firefox container ID: ${Shared.getContainerTechnicalLabel(
+    badge.title = `Firefox container ID: ${Container.getContainerTechnicalLabel(
       slotEntry.cookieStoreId,
     )}`;
     headerActions.appendChild(badge);
@@ -3718,7 +3722,7 @@ function createContainerCard(
     scheduleConfigSave(0, "Container saved.");
   }, () => createProxyAndFocus({ activateTab: true }).catch((error) => setStatus(error.message, true)));
   const headersTextarea = createTextarea(
-    Shared.headersToMultilineText(setting.headers),
+    headersToMultilineText(setting.headers),
     4,
   );
   headersTextarea.placeholder = HEADER_TEXTAREA_PLACEHOLDER;
@@ -3776,7 +3780,7 @@ function createContainerCard(
   sidePanel.appendChild(headersError);
 
   function saveIdentity(delay) {
-    const normalizedName = Shared.normalizeContainerName(nameInput.value);
+    const normalizedName = Container.normalizeContainerName(nameInput.value);
     if (!normalizedName) {
       identityError.textContent = "Container name is required.";
       identityError.hidden = false;
@@ -3814,7 +3818,7 @@ function createContainerCard(
 
   bindHeaderTextarea(
     headersTextarea,
-    () => Shared.getContainerSetting(state.config, slotEntry.cookieStoreId).headers,
+    () => Config.getContainerSetting(state.config, slotEntry.cookieStoreId).headers,
     (headers) => {
       const nextSetting = ensureContainerSetting(slotEntry.cookieStoreId);
       nextSetting.headers = headers;
@@ -3881,7 +3885,7 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
   const titleRow = createCardHeaderTitleRow();
   const titleInput = createCardTitleInput(
     draft.title,
-    Shared.getProxyDisplayName(proxy),
+    Proxies.getProxyDisplayName(proxy),
     {
       focusId: `proxy-title:${proxy.id}`,
       autoWidthMin: CARD_TITLE_MIN_WIDTH,
@@ -3891,9 +3895,9 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
   main.appendChild(titleRow);
   header.appendChild(main);
   const typeSelect = createSelect(
-    Shared.PROXY_TYPES.map((type) => ({
+    Proxies.PROXY_TYPES.map((type) => ({
       value: type,
-      label: Shared.getProxyTypeLabel(type),
+      label: Proxies.getProxyTypeLabel(type),
     })),
     draft.type,
   );
@@ -3936,11 +3940,11 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
     "Delete proxy",
     TRASH_ICON_SVG,
     async () => {
-      if (!window.confirm(`Delete proxy "${Shared.getProxyDisplayName(proxy)}"?`)) {
+      if (!window.confirm(`Delete proxy "${Proxies.getProxyDisplayName(proxy)}"?`)) {
         return;
       }
       await commitConfigCollectionMutation({
-        nextConfig: Shared.cleanupRemovedProxy(state.config, proxy.id),
+        nextConfig: Config.cleanupRemovedProxy(state.config, proxy.id),
         message: "Proxy deleted.",
         renderShellAfter: true,
       });
@@ -3984,7 +3988,7 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
 
     syncCardTitleInputWidth(
       titleInput,
-      titleInput.placeholder || Shared.getProxyDisplayName(proxy),
+      titleInput.placeholder || Proxies.getProxyDisplayName(proxy),
     );
   });
 
@@ -4076,7 +4080,7 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
   card.appendChild(statusNote);
 
   function syncProxyStatus(proxyValue) {
-    const proxyStatus = Shared.getProxyStatus(proxyValue);
+    const proxyStatus = Proxies.getProxyStatus(proxyValue);
     syncStatusBadgeSlot(
       statusBadgeSlot,
       "Draft",
@@ -4101,8 +4105,8 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
 
   function syncProxyFields(previousType) {
     const type = typeSelect.value;
-    const isSocks = Shared.isSocksProxyType(type);
-    const proxyTypePolicy = Shared.getProxyTypePolicy(type);
+    const isSocks = Proxies.isSocksProxyType(type);
+    const proxyTypePolicy = Proxies.getProxyTypePolicy(type);
     const typeChanged = type !== previousType;
 
     if (isSocks) {
@@ -4129,17 +4133,17 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
     const titleConflict = findProxyTitleConflict(draft.title, draft.id);
     if (titleConflict) {
       error.hidden = false;
-      error.textContent = `Proxy title already used by "${Shared.getProxyDisplayName(titleConflict)}".`;
+      error.textContent = `Proxy title already used by "${Proxies.getProxyDisplayName(titleConflict)}".`;
       return;
     }
 
-    const nextProxy = Shared.normalizeProxy(draft);
+    const nextProxy = Proxies.normalizeProxy(draft);
     error.hidden = true;
     error.textContent = "";
-    titleInput.placeholder = Shared.getProxyDisplayName(nextProxy);
+    titleInput.placeholder = Proxies.getProxyDisplayName(nextProxy);
     syncCardTitleInputWidth(
       titleInput,
-      Shared.getProxyDisplayName(nextProxy),
+      Proxies.getProxyDisplayName(nextProxy),
     );
     syncProxyStatus(nextProxy);
     const proxyIndex = state.config.proxies.findIndex(
@@ -4174,7 +4178,7 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
   };
   proxyDnsInput.onchange = () => {
     draft.proxyDNS = proxyDnsInput.checked;
-    const nextType = Shared.getProxyTypeForDNSChoice(
+    const nextType = Proxies.getProxyTypeForDNSChoice(
       draft.type,
       draft.proxyDNS,
     );
@@ -4243,7 +4247,7 @@ function renderProxiesTab(root, containerIntegrity) {
   } else {
     const choices = getContainerChoices(state.containers, containerIntegrity.ambiguousContainerIds);
     const byProxy = Map.groupBy(choices.values(), ({ cookieStoreId }) =>
-      Shared.getAssignedProxyId(state.config, cookieStoreId),
+      Proxies.getAssignedProxyId(state.config, cookieStoreId),
     );
     state.config.proxies.forEach((proxy, index, proxies) => {
       root.append(createProxyCard(proxy, index, proxies.length, byProxy.get(proxy.id)));
@@ -4392,7 +4396,7 @@ function createHostRuleCard(
   const exceptionsSection = document.createElement("div");
   exceptionsSection.className = "host-rule-exceptions";
 
-  let draft = Shared.clone(rule);
+  let draft = clone(rule);
   const picker = createTokenPicker({
     choices: containerChoices,
     selected: draft.exceptions,
@@ -4404,7 +4408,7 @@ function createHostRuleCard(
     }),
     onChange: (ids) => {
       const previous = draft.exceptions;
-      draft.exceptions = Shared.normalizeHostRuleExceptions(ids);
+      draft.exceptions = HostRules.normalizeHostRuleExceptions(ids);
       if (applyDraft(0, "Host Rule saved.")) return true;
       draft.exceptions = previous;
       return false;
@@ -4454,10 +4458,10 @@ function createHostRuleCard(
   function syncCardState() {
     const hasMissing = draft.exceptions.some((id) => !containerChoices.has(id));
     const isDisabled = !enabledToggle.checked;
-    const ruleStatus = Shared.getHostRuleStatus({
+    const ruleStatus = HostRules.getHostRuleStatus({
       ...draft,
       enabled: enabledToggle.checked,
-      patterns: Shared.normalizeHostRulePatterns(patternsTextarea.value),
+      patterns: HostRules.normalizeHostRulePatterns(patternsTextarea.value),
     });
     card.classList.toggle("is-blacklist", draft.mode === "blacklist");
     card.classList.toggle("is-whitelist", draft.mode === "whitelist");
@@ -4501,13 +4505,13 @@ function createHostRuleCard(
   }
 
   function applyDraft(delay, message) {
-    const parsedPatterns = Shared.parseHostPatternLines(patternsTextarea.value);
+    const parsedPatterns = HostRules.parseHostPatternLines(patternsTextarea.value);
     if (!parsedPatterns.valid) {
       showValidationError(formatHeaderErrors(parsedPatterns.errors));
       return false;
     }
 
-    const nextRule = Shared.normalizeHostRuleCard(
+    const nextRule = HostRules.normalizeHostRuleCard(
       {
         ...draft,
         id: rule.id,
@@ -4526,7 +4530,7 @@ function createHostRuleCard(
     }
 
     clearValidationError();
-    draft = Shared.clone(nextRule);
+    draft = clone(nextRule);
     state.config.hostRules[targetIndex] = nextRule;
     scheduleConfigSave(delay, message || "Host Rule saved.");
     syncFirefoxExternalLinkWarning();
@@ -4599,7 +4603,7 @@ function renderHostRulesTab(root, containerIntegrity) {
         missingRefs.map(
           (entry) =>
             `${entry.ruleName}: ${entry.missingCookieStoreIds
-              .map((cookieStoreId) => Shared.getContainerTechnicalLabel(cookieStoreId))
+              .map((cookieStoreId) => Container.getContainerTechnicalLabel(cookieStoreId))
               .join(", ")}`,
         ),
       ),
@@ -4614,7 +4618,7 @@ function renderHostRulesTab(root, containerIntegrity) {
         containerIntegrity.ambiguousHostRuleRefs.map(
           (entry) =>
             `${entry.ruleName}: ${entry.ambiguousCookieStoreIds
-              .map((cookieStoreId) => Shared.getContainerTechnicalLabel(cookieStoreId))
+              .map((cookieStoreId) => Container.getContainerTechnicalLabel(cookieStoreId))
               .join(", ")}`,
         ),
       ),
@@ -4629,7 +4633,7 @@ function renderHostRulesTab(root, containerIntegrity) {
       ),
     );
   } else {
-    const overlapIds = Shared.detectPossibleHostRuleOverlapIds(
+    const overlapIds = HostRules.detectPossibleHostRuleOverlapIds(
       state.config.hostRules,
     );
     state.config.hostRules.forEach((rule, index) => {
@@ -4676,7 +4680,7 @@ async function renderActiveTabContent(target) {
   }
   const previousAppearance = closeAppearance();
   layout.textContent = "";
-  const containerIntegrity = Shared.getContainerIntegrityReport(
+  const containerIntegrity = HostRules.getContainerIntegrityReport(
     state.config,
     state.containers,
   );
@@ -4717,12 +4721,12 @@ async function renderActiveTabContent(target) {
 
 function bindEvents() {
   browser.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName !== "local" || !changes[Shared.CONFIG_KEY]) {
+    if (areaName !== "local" || !changes[Config.CONFIG_KEY]) {
       return;
     }
 
-    const nextBundle = changes[Shared.CONFIG_KEY].newValue;
-    if (!nextBundle || !Shared.isConfigBundle(nextBundle)) {
+    const nextBundle = changes[Config.CONFIG_KEY].newValue;
+    if (!nextBundle || !Config.isConfigBundle(nextBundle)) {
       return;
     }
 

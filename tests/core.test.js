@@ -1,6 +1,11 @@
 import assert from "node:assert";
 import test from "node:test";
-import Shared from "../utils/shared.js";
+import * as Config from "../domain/config.js";
+import { FIREFOX_DEFAULT_CONTAINER, getDuplicateLiveContainerGroups } from "../domain/containers.js";
+import * as HostRules from "../domain/host-rules.js";
+import { buildRequestContext, ensureRequestTarget } from "../domain/hosts.js";
+import * as Shortcut from "../domain/shortcuts.js";
+import { clone } from "../domain/values.js";
 import ConfigTransfer from "../options/config-transfer.js";
 import * as OptionsApp from "../options/app.js";
 import { createShortcutManager } from "../background/shortcuts.js";
@@ -29,7 +34,6 @@ async function withMockBrowser(mock, task) {
   }
   if (mock.storage && typeof mock.runtime?.sendMessage !== "function") {
     const configService = createConfigService({
-      Shared,
       browser: mock,
       writerId: "test",
     });
@@ -273,7 +277,7 @@ function createTransferFixture() {
     { name: "open-container-1", shortcut: "Ctrl+1" },
     { name: "open-container-2", shortcut: "" },
   ];
-  const config = Shared.normalizeConfig({
+  const config = Config.normalizeConfig({
     proxies: [
       {
         id: "proxy-1",
@@ -287,7 +291,7 @@ function createTransferFixture() {
     ],
     containerSettings: {
       "firefox-container-1": { proxyId: "proxy-1" },
-      [Shared.FIREFOX_DEFAULT_CONTAINER]: {
+      [FIREFOX_DEFAULT_CONTAINER]: {
         headers: [{ name: "X-Default", value: "yes" }],
       },
     },
@@ -321,17 +325,17 @@ function createTransferFixture() {
 
 
 test("normalizes config bundles and legacy config payloads", () => {
-  const fromLegacy = Shared.normalizeConfigBundle({
+  const fromLegacy = Config.normalizeConfigBundle({
     proxies: [{ id: "proxy-1", type: "http", host: "127.0.0.1", port: 8080 }],
   });
-  const fromBundle = Shared.normalizeConfigBundle({
+  const fromBundle = Config.normalizeConfigBundle({
     meta: { revision: 3, writer: "test", updatedAt: "2024-01-01T00:00:00.000Z" },
     config: {
       proxies: [{ id: "proxy-2", type: "http", host: "127.0.0.2", port: 8081 }],
     },
   });
 
-  assert.strictEqual(fromLegacy.meta.schemaVersion, Shared.CONFIG_SCHEMA_VERSION);
+  assert.strictEqual(fromLegacy.meta.schemaVersion, Config.CONFIG_SCHEMA_VERSION);
   assert.strictEqual(fromLegacy.meta.revision, 0);
   assert.strictEqual(fromBundle.meta.revision, 3);
   assert.strictEqual(fromBundle.meta.writer, "test");
@@ -341,36 +345,36 @@ test("normalizes config bundles and legacy config payloads", () => {
 test("refuses future and malformed stored configuration schemas", () => {
   assert.throws(
     () =>
-      Shared.normalizeConfigBundle({
-        meta: { schemaVersion: Shared.CONFIG_SCHEMA_VERSION + 1 },
-        config: Shared.createDefaultConfig(),
+      Config.normalizeConfigBundle({
+        meta: { schemaVersion: Config.CONFIG_SCHEMA_VERSION + 1 },
+        config: Config.createDefaultConfig(),
       }),
     (error) => error.code === "CONFIG_VERSION_UNSUPPORTED",
   );
   assert.throws(
     () =>
-      Shared.normalizeConfigBundle({
+      Config.normalizeConfigBundle({
         meta: { schemaVersion: "3" },
-        config: Shared.createDefaultConfig(),
+        config: Config.createDefaultConfig(),
       }),
     (error) => error.code === "CONFIG_INVALID",
   );
   assert.throws(
-    () => Shared.normalizeConfigBundle("invalid"),
+    () => Config.normalizeConfigBundle("invalid"),
     (error) => error.code === "CONFIG_INVALID",
   );
 
   const malformedEnvelopes = [
-    { meta: { schemaVersion: Shared.CONFIG_SCHEMA_VERSION + 1 } },
-    { config: Shared.createDefaultConfig() },
-    { meta: null, config: Shared.createDefaultConfig() },
-    { meta: [], config: Shared.createDefaultConfig() },
+    { meta: { schemaVersion: Config.CONFIG_SCHEMA_VERSION + 1 } },
+    { config: Config.createDefaultConfig() },
+    { meta: null, config: Config.createDefaultConfig() },
+    { meta: [], config: Config.createDefaultConfig() },
     { meta: {}, config: null },
     { meta: {}, config: [] },
   ];
   malformedEnvelopes.forEach((value) => {
     assert.throws(
-      () => Shared.normalizeConfigBundle(value),
+      () => Config.normalizeConfigBundle(value),
       (error) => error.code === "CONFIG_INVALID",
     );
   });
@@ -381,7 +385,6 @@ test("serializes configuration writes and rejects stale revisions", async () => 
   const storage = createLocalStorageMock();
   const applied = [];
   const service = createConfigService({
-    Shared,
     browser: { storage: { local: storage } },
     writerId: "background",
     prepareChange(bundle) {
@@ -394,9 +397,9 @@ test("serializes configuration writes and rejects stale revisions", async () => 
     },
   });
   await service.initialize();
-  const firstConfig = Shared.createDefaultConfig();
+  const firstConfig = Config.createDefaultConfig();
   firstConfig.globalHeaders.push({ name: "X-First", value: "1" });
-  const staleConfig = Shared.createDefaultConfig();
+  const staleConfig = Config.createDefaultConfig();
   staleConfig.globalHeaders.push({ name: "X-Stale", value: "1" });
 
   const results = await Promise.allSettled([
@@ -408,7 +411,7 @@ test("serializes configuration writes and rejects stale revisions", async () => 
   assert.strictEqual(results[1].reason.code, "CONFIG_CONFLICT");
   assert.deepStrictEqual(applied, [1]);
 
-  const nextConfig = Shared.clone(results[0].value.config);
+  const nextConfig = clone(results[0].value.config);
   nextConfig.globalHeaders.push({ name: "X-Second", value: "2" });
   const nextBundle = await service.save(1, nextConfig);
   assert.strictEqual(nextBundle.meta.revision, 2);
@@ -416,20 +419,19 @@ test("serializes configuration writes and rejects stale revisions", async () => 
 });
 
 test("prepares config changes before storage and isolates reconciliation failures", async () => {
-  const initialBundle = Shared.createConfigBundle(Shared.createDefaultConfig(), {
+  const initialBundle = Config.createConfigBundle(Config.createDefaultConfig(), {
     revision: 0,
   });
-  const storage = createLocalStorageMock({ [Shared.CONFIG_KEY]: initialBundle });
+  const storage = createLocalStorageMock({ [Config.CONFIG_KEY]: initialBundle });
   const storedRevisions = [];
   const set = storage.set;
   storage.set = async (entries) => {
-    storedRevisions.push(entries[Shared.CONFIG_KEY].meta.revision);
+    storedRevisions.push(entries[Config.CONFIG_KEY].meta.revision);
     await set(entries);
   };
   let shouldFailPreparation = true;
   let committedRevision = 0;
   const service = createConfigService({
-    Shared,
     browser: { storage: { local: storage } },
     writerId: "background",
     prepareChange(bundle) {
@@ -447,7 +449,7 @@ test("prepares config changes before storage and isolates reconciliation failure
     },
   });
   await service.initialize();
-  const nextConfig = Shared.createDefaultConfig();
+  const nextConfig = Config.createDefaultConfig();
   nextConfig.globalHeaders.push({ name: "X-Test", value: "1" });
 
   await assert.rejects(service.save(0, nextConfig), /compile failed/);
@@ -477,11 +479,11 @@ test("migrates the legacy active options tab before storing schema 4", async () 
   const legacy = {
     meta: { schemaVersion: 3, revision: 7, writer: "options" },
     config: {
-      ...Shared.createDefaultConfig(),
+      ...Config.createDefaultConfig(),
       ui: { activeTab: "host-rules" },
     },
   };
-  const storage = createLocalStorageMock({ [Shared.CONFIG_KEY]: legacy });
+  const storage = createLocalStorageMock({ [Config.CONFIG_KEY]: legacy });
   const writes = [];
   const set = storage.set;
   storage.set = async (entries) => {
@@ -489,7 +491,6 @@ test("migrates the legacy active options tab before storing schema 4", async () 
     await set(entries);
   };
   const service = createConfigService({
-    Shared,
     browser: { storage: { local: storage } },
     writerId: "background",
   });
@@ -501,29 +502,28 @@ test("migrates the legacy active options tab before storing schema 4", async () 
   assert.deepStrictEqual(storage.values[OPTIONS_UI_KEY], {
     activeTab: "host-rules",
   });
-  assert.strictEqual(storage.values[Shared.CONFIG_KEY].meta.schemaVersion, 4);
+  assert.strictEqual(storage.values[Config.CONFIG_KEY].meta.schemaVersion, 4);
   assert.strictEqual(writes.length, 1);
   assert.deepStrictEqual(Object.keys(writes[0]).sort(), [
     OPTIONS_UI_KEY,
-    Shared.CONFIG_KEY,
+    Config.CONFIG_KEY,
   ].sort());
 });
 
 test("validates stored configuration before writing migrations", async () => {
   const future = {
-    meta: { schemaVersion: Shared.CONFIG_SCHEMA_VERSION + 1, revision: 9 },
+    meta: { schemaVersion: Config.CONFIG_SCHEMA_VERSION + 1, revision: 9 },
     config: {
-      ...Shared.createDefaultConfig(),
+      ...Config.createDefaultConfig(),
       ui: { activeTab: "host-rules" },
     },
   };
-  const storage = createLocalStorageMock({ [Shared.CONFIG_KEY]: future });
+  const storage = createLocalStorageMock({ [Config.CONFIG_KEY]: future });
   const writes = [];
   storage.set = async (entries) => {
     writes.push(entries);
   };
   const service = createConfigService({
-    Shared,
     browser: { storage: { local: storage } },
     writerId: "background",
   });
@@ -534,9 +534,8 @@ test("validates stored configuration before writing migrations", async () => {
   );
   assert.deepStrictEqual(writes, []);
 
-  const nullStorage = createLocalStorageMock({ [Shared.CONFIG_KEY]: null });
+  const nullStorage = createLocalStorageMock({ [Config.CONFIG_KEY]: null });
   const nullService = createConfigService({
-    Shared,
     browser: { storage: { local: nullStorage } },
     writerId: "background",
   });
@@ -549,21 +548,20 @@ test("validates stored configuration before writing migrations", async () => {
 test("removes invalid stored header values during initialization", async () => {
   const stored = {
     meta: {
-      schemaVersion: Shared.CONFIG_SCHEMA_VERSION,
+      schemaVersion: Config.CONFIG_SCHEMA_VERSION,
       revision: 3,
       writer: "options",
     },
     config: {
-      ...Shared.createDefaultConfig(),
+      ...Config.createDefaultConfig(),
       globalHeaders: [
         { id: "valid", name: "X-Valid", value: "yes" },
         { id: "invalid", name: "X-Invalid", value: "bad\rvalue" },
       ],
     },
   };
-  const storage = createLocalStorageMock({ [Shared.CONFIG_KEY]: stored });
+  const storage = createLocalStorageMock({ [Config.CONFIG_KEY]: stored });
   const service = createConfigService({
-    Shared,
     browser: { storage: { local: storage } },
     writerId: "background",
   });
@@ -574,7 +572,7 @@ test("removes invalid stored header values during initialization", async () => {
     { id: "valid", name: "X-Valid", value: "yes" },
   ]);
   assert.deepStrictEqual(
-    storage.values[Shared.CONFIG_KEY].config.globalHeaders,
+    storage.values[Config.CONFIG_KEY].config.globalHeaders,
     bundle.config.globalHeaders,
   );
 });
@@ -591,7 +589,6 @@ test("retries transient configuration initialization failures", async () => {
     return get(keys);
   };
   const service = createConfigService({
-    Shared,
     browser: { storage: { local: storage } },
     writerId: "background",
   });
@@ -600,13 +597,13 @@ test("retries transient configuration initialization failures", async () => {
   const bundle = await service.initialize();
 
   assert.strictEqual(reads, 2);
-  assert.strictEqual(bundle.meta.schemaVersion, Shared.CONFIG_SCHEMA_VERSION);
+  assert.strictEqual(bundle.meta.schemaVersion, Config.CONFIG_SCHEMA_VERSION);
 });
 
 test("caches permanent configuration initialization failures", async () => {
-  const future = Shared.createConfigBundle(Shared.createDefaultConfig(), {});
-  future.meta.schemaVersion = Shared.CONFIG_SCHEMA_VERSION + 1;
-  const storage = createLocalStorageMock({ [Shared.CONFIG_KEY]: future });
+  const future = Config.createConfigBundle(Config.createDefaultConfig(), {});
+  future.meta.schemaVersion = Config.CONFIG_SCHEMA_VERSION + 1;
+  const storage = createLocalStorageMock({ [Config.CONFIG_KEY]: future });
   const get = storage.get;
   let reads = 0;
   storage.get = async (keys) => {
@@ -614,7 +611,6 @@ test("caches permanent configuration initialization failures", async () => {
     return get(keys);
   };
   const service = createConfigService({
-    Shared,
     browser: { storage: { local: storage } },
     writerId: "background",
   });
@@ -632,7 +628,7 @@ test("caches permanent configuration initialization failures", async () => {
 
 test("stores the active options tab independently from routing config", async () => {
   const storage = createLocalStorageMock({
-    [Shared.CONFIG_KEY]: Shared.createConfigBundle(Shared.createDefaultConfig(), {
+    [Config.CONFIG_KEY]: Config.createConfigBundle(Config.createDefaultConfig(), {
       revision: 4,
     }),
   });
@@ -643,7 +639,7 @@ test("stores the active options tab independently from routing config", async ()
   assert.deepStrictEqual(await loadOptionsUi(browserMock), {
     activeTab: "proxies",
   });
-  assert.strictEqual(storage.values[Shared.CONFIG_KEY].meta.revision, 4);
+  assert.strictEqual(storage.values[Config.CONFIG_KEY].meta.revision, 4);
   storage.values[OPTIONS_UI_KEY] = { activeTab: "unknown" };
   assert.deepStrictEqual(await loadOptionsUi(browserMock), {
     activeTab: "containers",
@@ -713,7 +709,7 @@ test("validates imported configuration envelopes and container references", () =
     /proxies list is invalid/,
   );
 
-  const unknownReference = Shared.clone(fixture.document);
+  const unknownReference = clone(fixture.document);
   unknownReference.config.containerSettings["firefox-container-99"] = {
     proxyId: "proxy-1",
   };
@@ -724,7 +720,7 @@ test("validates imported configuration envelopes and container references", () =
 });
 
 test("rejects invalid header values before saving or importing configuration", () => {
-  const config = Shared.createDefaultConfig();
+  const config = Config.createDefaultConfig();
   config.globalHeaders = [
     { id: "global", name: "X-Test", value: "one\r\nX-Injected: yes" },
   ];
@@ -734,7 +730,7 @@ test("rejects invalid header values before saving or importing configuration", (
     },
   };
 
-  const validation = Shared.validateConfig(config);
+  const validation = Config.validateConfig(config);
   assert.strictEqual(validation.valid, false);
   assert.deepStrictEqual(validation.errors, [
     "Global header 1 contains invalid control characters.",
@@ -824,7 +820,7 @@ test("recognizes changed containers from the same Firefox profile by stable IDs"
 
 test("warns about export secrets only when proxy credentials are present", () => {
   const fixture = createTransferFixture();
-  const withoutCredentials = Shared.clone(fixture.config);
+  const withoutCredentials = clone(fixture.config);
   withoutCredentials.proxies[0].username = "";
   withoutCredentials.proxies[0].password = "";
 
@@ -1278,7 +1274,7 @@ test("journals partial post-commit cleanup and resumes only remaining containers
     shortcuts: null,
   };
   const storage = createLocalStorageMock({
-    [Shared.CONFIG_KEY]: Shared.createConfigBundle(Shared.createDefaultConfig(), {
+    [Config.CONFIG_KEY]: Config.createConfigBundle(Config.createDefaultConfig(), {
       writer: "writer-a",
       revision: 5,
     }),
@@ -1330,7 +1326,7 @@ test("stops destructive cleanup after a concurrent configuration change", async 
     shortcuts: null,
   };
   const storage = createLocalStorageMock({
-    [Shared.CONFIG_KEY]: Shared.createConfigBundle(Shared.createDefaultConfig(), {
+    [Config.CONFIG_KEY]: Config.createConfigBundle(Config.createDefaultConfig(), {
       writer: "writer-b",
       revision: 6,
     }),
@@ -1371,7 +1367,7 @@ test("abandons an interrupted cleanup cleanly after concurrent changes", async (
     remainingOldContainers: [{ cookieStoreId: "old-1" }],
   };
   const storage = createLocalStorageMock({
-    [Shared.CONFIG_KEY]: Shared.createConfigBundle(Shared.createDefaultConfig(), {
+    [Config.CONFIG_KEY]: Config.createConfigBundle(Config.createDefaultConfig(), {
       writer: "writer-b",
       revision: 6,
     }),
@@ -1398,7 +1394,7 @@ test("treats already removed journal entries as completed cleanup", async () => 
     shortcuts: null,
   };
   const storage = createLocalStorageMock({
-    [Shared.CONFIG_KEY]: Shared.createConfigBundle(Shared.createDefaultConfig(), {
+    [Config.CONFIG_KEY]: Config.createConfigBundle(Config.createDefaultConfig(), {
       writer: "writer-a",
       revision: 5,
     }),
@@ -1433,7 +1429,7 @@ test("remaps imported associations to live IDs while preserving Firefox Default"
   );
 
   assert.ok(remapped.containerSettings["firefox-container-20"]);
-  assert.ok(remapped.containerSettings[Shared.FIREFOX_DEFAULT_CONTAINER]);
+  assert.ok(remapped.containerSettings[FIREFOX_DEFAULT_CONTAINER]);
   assert.strictEqual(remapped.containerSettings["firefox-container-1"], undefined);
   assert.deepStrictEqual(remapped.hostRules[0].exceptions, ["firefox-container-20"]);
   assert.strictEqual(remapped.ui, undefined);
@@ -1455,7 +1451,7 @@ test("prepares a safe association-free import without discarding reusable config
 });
 
 test("normalizes host rule cards and enabled flags", () => {
-  const rule = Shared.normalizeHostRuleCard({
+  const rule = HostRules.normalizeHostRuleCard({
     id: "rule-1",
     name: " Work only ",
     enabled: "false",
@@ -1475,7 +1471,7 @@ test("normalizes host rule cards and enabled flags", () => {
 });
 
 test("parses host pattern lines and reports invalid lines", () => {
-  const result = Shared.parseHostPatternLines(
+  const result = HostRules.parseHostPatternLines(
     "Example.com\nhttps://bad.example/path\n*.corp.internal\ndev-*.tesla.com",
   );
 
@@ -1494,9 +1490,9 @@ test("parses host pattern lines and reports invalid lines", () => {
 });
 
 test("compiles host patterns for exact, suffix and internal wildcards", () => {
-  const exact = Shared.compileHostPattern("www.google.com");
-  const suffix = Shared.compileHostPattern("*.test.fr");
-  const internal = Shared.compileHostPattern("dev-*.tesla.com");
+  const exact = HostRules.compileHostPattern("www.google.com");
+  const suffix = HostRules.compileHostPattern("*.test.fr");
+  const internal = HostRules.compileHostPattern("dev-*.tesla.com");
 
   assert.strictEqual(exact.matchesNormalizedHost("www.google.com"), true);
   assert.strictEqual(exact.matchesNormalizedHost("api.www.google.com"), false);
@@ -1507,7 +1503,7 @@ test("compiles host patterns for exact, suffix and internal wildcards", () => {
 });
 
 test("compiles host rule plans with exact and wildcard buckets", () => {
-  const plan = Shared.compileHostRulePlan({
+  const plan = HostRules.compileHostRulePlan({
     id: "rule-1",
     name: "Buckets",
     enabled: true,
@@ -1523,15 +1519,15 @@ test("compiles host rule plans with exact and wildcard buckets", () => {
 });
 
 test("decides blacklist and whitelist host rules with container exceptions", () => {
-  const blacklist = Shared.compileHostRulePlan({
+  const blacklist = HostRules.compileHostRulePlan({
     id: "rule-1",
     name: "Blacklist",
     enabled: true,
     mode: "blacklist",
     patterns: ["example.com"],
-    exceptions: ["firefox-container-1", Shared.FIREFOX_DEFAULT_CONTAINER],
+    exceptions: ["firefox-container-1", FIREFOX_DEFAULT_CONTAINER],
   });
-  const whitelist = Shared.compileHostRulePlan({
+  const whitelist = HostRules.compileHostRulePlan({
     id: "rule-2",
     name: "Whitelist",
     enabled: true,
@@ -1542,7 +1538,7 @@ test("decides blacklist and whitelist host rules with container exceptions", () 
 
   assert.strictEqual(blacklist.decideForContainer("firefox-container-1"), "allow");
   assert.strictEqual(
-    blacklist.decideForContainer(Shared.FIREFOX_DEFAULT_CONTAINER),
+    blacklist.decideForContainer(FIREFOX_DEFAULT_CONTAINER),
     "allow",
   );
   assert.strictEqual(blacklist.decideForContainer("firefox-container-9"), "block");
@@ -1551,7 +1547,7 @@ test("decides blacklist and whitelist host rules with container exceptions", () 
 });
 
 test("applies first matching host rule and ignores disabled cards at runtime", () => {
-  const runtime = Shared.compileRuntime(
+  const runtime = Config.compileRuntime(
     {
       hostRules: [
         {
@@ -1582,17 +1578,17 @@ test("applies first matching host rule and ignores disabled cards at runtime", (
     },
     [],
   );
-  const allowed = Shared.getHostRuleDecision(
+  const allowed = HostRules.getHostRuleDecision(
     runtime.hostRuleRuntime,
     "example.com",
     "firefox-container-1",
   );
-  const blocked = Shared.getHostRuleDecision(
+  const blocked = HostRules.getHostRuleDecision(
     runtime.hostRuleRuntime,
     "example.com",
     "firefox-container-9",
   );
-  const blockedFromNormalized = Shared.getHostRuleDecisionForNormalizedHost(
+  const blockedFromNormalized = HostRules.getHostRuleDecisionForNormalizedHost(
     runtime.hostRuleRuntime,
     "example.com",
     "firefox-container-9",
@@ -1610,7 +1606,7 @@ test("applies first matching host rule and ignores disabled cards at runtime", (
 });
 
 test("prefers the first host-rule match across exact and wildcard indexes", () => {
-  const runtime = Shared.compileRuntime(
+  const runtime = Config.compileRuntime(
     {
       hostRules: [
         {
@@ -1642,7 +1638,7 @@ test("prefers the first host-rule match across exact and wildcard indexes", () =
     [],
   );
 
-  const decision = Shared.getHostRuleDecisionForNormalizedHost(
+  const decision = HostRules.getHostRuleDecisionForNormalizedHost(
     runtime.hostRuleRuntime,
     "app.example.com",
     "firefox-container-1",
@@ -1654,7 +1650,7 @@ test("prefers the first host-rule match across exact and wildcard indexes", () =
 });
 
 test("prefers an earlier wildcard over a later exact host rule", () => {
-  const runtime = Shared.compileRuntime(
+  const runtime = Config.compileRuntime(
     {
       hostRules: [
         {
@@ -1678,7 +1674,7 @@ test("prefers an earlier wildcard over a later exact host rule", () => {
     [],
   );
 
-  const decision = Shared.getHostRuleDecisionForNormalizedHost(
+  const decision = HostRules.getHostRuleDecisionForNormalizedHost(
     runtime.hostRuleRuntime,
     "app.example.com",
     "firefox-container-9",
@@ -1689,7 +1685,7 @@ test("prefers an earlier wildcard over a later exact host rule", () => {
 });
 
 test("prefers an earlier fallback wildcard over later indexed matches", () => {
-  const runtime = Shared.compileRuntime(
+  const runtime = Config.compileRuntime(
     {
       hostRules: [
         {
@@ -1721,7 +1717,7 @@ test("prefers an earlier fallback wildcard over later indexed matches", () => {
     [],
   );
 
-  const decision = Shared.getHostRuleDecisionForNormalizedHost(
+  const decision = HostRules.getHostRuleDecisionForNormalizedHost(
     runtime.hostRuleRuntime,
     "dev-api.example.com",
     "firefox-container-9",
@@ -1732,7 +1728,7 @@ test("prefers an earlier fallback wildcard over later indexed matches", () => {
 });
 
 test("detects obvious overlaps across active host rules only", () => {
-  const overlaps = Shared.detectPossibleHostRuleOverlapIds([
+  const overlaps = HostRules.detectPossibleHostRuleOverlapIds([
     {
       id: "rule-1",
       name: "Exact",
@@ -1765,7 +1761,7 @@ test("detects obvious overlaps across active host rules only", () => {
 });
 
 test("tracks missing containers and host rule dependents", () => {
-  const config = Shared.normalizeConfig({
+  const config = Config.normalizeConfig({
     hostRules: [
       {
         id: "rule-1",
@@ -1777,10 +1773,10 @@ test("tracks missing containers and host rule dependents", () => {
       },
     ],
   });
-  const { missingHostRuleRefs } = Shared.getContainerIntegrityReport(config, [
+  const { missingHostRuleRefs } = HostRules.getContainerIntegrityReport(config, [
     { cookieStoreId: "firefox-container-1", name: "Work" },
   ]);
-  const dependents = Shared.getDependentHostRuleNames(
+  const dependents = HostRules.getDependentHostRuleNames(
     config,
     "firefox-container-1",
   );
@@ -1796,7 +1792,7 @@ test("tracks missing containers and host rule dependents", () => {
 });
 
 test("detects duplicate live container names and ambiguous host rule refs", () => {
-  const config = Shared.normalizeConfig({
+  const config = Config.normalizeConfig({
     hostRules: [
       {
         id: "rule-1",
@@ -1823,8 +1819,8 @@ test("detects duplicate live container names and ambiguous host rule refs", () =
     },
   ];
 
-  const duplicateGroups = Shared.getDuplicateLiveContainerGroups(containers);
-  const report = Shared.getContainerIntegrityReport(config, containers);
+  const duplicateGroups = getDuplicateLiveContainerGroups(containers);
+  const report = HostRules.getContainerIntegrityReport(config, containers);
 
   assert.deepStrictEqual(duplicateGroups, [
     {
@@ -1876,7 +1872,7 @@ test("tracks tabs by cookieStoreId in the extracted tab index module", () => {
     tabCookieStoreIdByTabId: new Map(),
     tabIdsByCookieStoreId: new Map(),
   };
-  const tabIndex = createTabIndex({ state, Shared });
+  const tabIndex = createTabIndex({ state });
 
   assert.strictEqual(
     tabIndex.trackTab({ id: 1, cookieStoreId: "firefox-container-1" }),
@@ -1884,12 +1880,12 @@ test("tracks tabs by cookieStoreId in the extracted tab index module", () => {
   );
   assert.strictEqual(
     tabIndex.trackTab({ id: 2, cookieStoreId: "" }),
-    Shared.FIREFOX_DEFAULT_CONTAINER,
+    FIREFOX_DEFAULT_CONTAINER,
   );
   assert.strictEqual(tabIndex.getTrackedCookieStoreId(1), "firefox-container-1");
   assert.strictEqual(
     tabIndex.getTrackedCookieStoreId(2),
-    Shared.FIREFOX_DEFAULT_CONTAINER,
+    FIREFOX_DEFAULT_CONTAINER,
   );
 
   tabIndex.trackTab({ id: 1, cookieStoreId: "firefox-container-2" });
@@ -1927,7 +1923,7 @@ test("queries firefox for the current active tab on shortcut actions", async () 
       },
     },
   };
-  const tabActions = createTabActions({ Shared, browser });
+  const tabActions = createTabActions({ browser });
 
   const tab = await tabActions.getCurrentBrowserTab();
 
@@ -1946,7 +1942,7 @@ test("returns null when firefox reports no active current-window tab", async () 
       },
     },
   };
-  const tabActions = createTabActions({ Shared, browser });
+  const tabActions = createTabActions({ browser });
 
   assert.strictEqual(await tabActions.getCurrentBrowserTab(), null);
   assert.strictEqual(browser.tabs.queried, 1);
@@ -1984,7 +1980,7 @@ test("reopens the current tab in another container from the queried active tab",
       },
     },
   };
-  const tabActions = createTabActions({ Shared, browser });
+  const tabActions = createTabActions({ browser });
 
   await tabActions.reopenCurrentTabInContainer("firefox-container-9");
 
@@ -2019,7 +2015,7 @@ test("removes a replacement tab when the source tab cannot be closed", async () 
       throw new Error("Failed to close source tab");
     }
   };
-  const tabActions = createTabActions({ Shared, browser });
+  const tabActions = createTabActions({ browser });
 
   await assert.rejects(
     tabActions.reopenCurrentTabInContainer("firefox-container-9"),
@@ -2043,7 +2039,7 @@ test("reports an incomplete tab replacement rollback", async () => {
     this.removed.push(tabId);
     throw new Error(`Failed to close tab ${tabId}`);
   };
-  const tabActions = createTabActions({ Shared, browser });
+  const tabActions = createTabActions({ browser });
 
   await assert.rejects(
     tabActions.reopenCurrentTabInContainer("firefox-container-9"),
@@ -2056,14 +2052,14 @@ test("reopens blank tabs in the requested container without a URL", async () => 
   const activeTab = {
     id: 12,
     active: true,
-    cookieStoreId: Shared.FIREFOX_DEFAULT_CONTAINER,
+    cookieStoreId: FIREFOX_DEFAULT_CONTAINER,
     index: 1,
     pinned: false,
     url: "about:newtab",
     windowId: 2,
   };
   const browser = createReopenBrowser(activeTab);
-  const tabActions = createTabActions({ Shared, browser });
+  const tabActions = createTabActions({ browser });
 
   await tabActions.reopenCurrentTabInContainer("firefox-container-9");
 
@@ -2101,7 +2097,7 @@ test("reopens other special URLs in the default container with a notice", async 
     windowId: 3,
   };
   const browser = createReopenBrowser(activeTab);
-  const tabActions = createTabActions({ Shared, browser });
+  const tabActions = createTabActions({ browser });
 
   assert.strictEqual(
     await tabActions.reopenCurrentTabInContainer("firefox-container-1"),
@@ -2131,14 +2127,14 @@ test("leaves special URLs untouched when they cannot be moved to default", async
   const activeTab = {
     id: 14,
     active: true,
-    cookieStoreId: Shared.FIREFOX_DEFAULT_CONTAINER,
+    cookieStoreId: FIREFOX_DEFAULT_CONTAINER,
     index: 3,
     pinned: false,
     url: "file:///tmp/example.txt",
     windowId: 4,
   };
   const browser = createReopenBrowser(activeTab);
-  const tabActions = createTabActions({ Shared, browser });
+  const tabActions = createTabActions({ browser });
 
   assert.strictEqual(
     await tabActions.reopenCurrentTabInContainer("firefox-container-1"),
@@ -2288,7 +2284,7 @@ testCases([
   },
 ], async ({ action, moves = [], result, tabs, updates = [] }) => {
   const browser = createTabActionsBrowser(tabs);
-  const actualResult = await createTabActions({ Shared, browser })[action]();
+  const actualResult = await createTabActions({ browser })[action]();
 
   if (result !== undefined) {
     assert.strictEqual(actualResult, result);
@@ -2298,7 +2294,7 @@ testCases([
 });
 
 test("reuses and promotes entries in the extracted request context cache module", () => {
-  const state = createBackgroundState(Shared);
+  const state = createBackgroundState();
   const requestContextCache = createRequestContextCache({ state });
   const first = requestContextCache.getRequestContext({
     url: "https://example.com/a",
@@ -2325,17 +2321,17 @@ test("reuses and promotes entries in the extracted request context cache module"
 });
 
 test("a request ID alone never reuses a context across a redirect, method or container change", () => {
-  const state = createBackgroundState(Shared);
+  const state = createBackgroundState();
   const { getRequestContext } = createRequestContextCache({ state });
   const base = { requestId: "r", url: "https://example.test/a", method: "get" };
   const first = getRequestContext(base);
-  Shared.ensureRequestTarget(first);
+  ensureRequestTarget(first);
   assert.strictEqual(getRequestContext({ ...base, method: "GET" }), first);
   for (const change of [{ url: "https://other.test/" }, { method: "OPTIONS" }, { cookieStoreId: "firefox-container-1" }]) {
     const request = { ...base, ...change };
     const next = getRequestContext(request);
     assert.notStrictEqual(next, first);
-    assert.deepStrictEqual(next, Shared.buildRequestContext(request));
+    assert.deepStrictEqual(next, buildRequestContext(request));
     assert.strictEqual(getRequestContext(base), first);
   }
   assert.notStrictEqual(getRequestContext({}), getRequestContext({}));
@@ -2343,7 +2339,7 @@ test("a request ID alone never reuses a context across a redirect, method or con
 
 test("rebuilds selected runtime slices in the extracted runtime manager module", () => {
   const state = {
-    config: Shared.normalizeConfig({
+    config: Config.normalizeConfig({
       proxies: [
         {
           id: "proxy-1",
@@ -2371,10 +2367,9 @@ test("rebuilds selected runtime slices in the extracted runtime manager module",
         iconUrl: "work.svg",
       },
     ],
-    runtime: Shared.compileRuntime(Shared.createDefaultConfig(), []),
+    runtime: Config.compileRuntime(Config.createDefaultConfig(), []),
   };
   const runtimeManager = createRuntimeManager({
-    Shared,
     state,
   });
 
@@ -2387,7 +2382,7 @@ test("rebuilds selected runtime slices in the extracted runtime manager module",
   runtimeManager.refreshRuntimeParts(["headers", "shortcuts"]);
   assert.strictEqual(state.runtime.headerRuntime.hasAnyWork, true);
   assert.deepStrictEqual(state.runtime.shortcutRuntime.containerIdBySlot, [
-    Shared.FIREFOX_DEFAULT_CONTAINER,
+    FIREFOX_DEFAULT_CONTAINER,
     "firefox-container-1",
   ]);
 });
@@ -2395,12 +2390,11 @@ test("rebuilds selected runtime slices in the extracted runtime manager module",
 test("refreshes fixed shortcut command descriptions including tab commands", async () => {
   const updates = [];
   const shortcutManager = createShortcutManager({
-    Shared,
     state: {
       runtime: {
         shortcutRuntime: {
           containerIdBySlot: Array.from(
-            { length: Shared.SHORTCUT_SLOT_COUNT },
+            { length: Shortcut.SHORTCUT_SLOT_COUNT },
             () => "",
           ),
         },
@@ -2429,42 +2423,42 @@ test("refreshes fixed shortcut command descriptions including tab commands", asy
   assert.ok(
     updates.some(
       (update) =>
-        update.name === Shared.OPEN_CURRENT_CONTAINER_TAB_COMMAND &&
+        update.name === Shortcut.OPEN_CURRENT_CONTAINER_TAB_COMMAND &&
         update.description === "Open a new tab in the current container",
     ),
   );
   assert.ok(
     updates.some(
       (update) =>
-        update.name === Shared.GO_ONE_TAB_LEFT_COMMAND &&
+        update.name === Shortcut.GO_ONE_TAB_LEFT_COMMAND &&
         update.description === "Go one tab to the left",
     ),
   );
   assert.ok(
     updates.some(
       (update) =>
-        update.name === Shared.GO_ONE_TAB_RIGHT_COMMAND &&
+        update.name === Shortcut.GO_ONE_TAB_RIGHT_COMMAND &&
         update.description === "Go one tab to the right",
     ),
   );
   assert.ok(
     updates.some(
       (update) =>
-        update.name === Shared.MOVE_TAB_LEFT_COMMAND &&
+        update.name === Shortcut.MOVE_TAB_LEFT_COMMAND &&
         update.description === "Move tab left",
     ),
   );
   assert.ok(
     updates.some(
       (update) =>
-        update.name === Shared.MOVE_TAB_RIGHT_COMMAND &&
+        update.name === Shortcut.MOVE_TAB_RIGHT_COMMAND &&
         update.description === "Move tab right",
     ),
   );
   assert.ok(
     updates.some(
       (update) =>
-        update.name === Shared.TOGGLE_TAB_PINNED_COMMAND &&
+        update.name === Shortcut.TOGGLE_TAB_PINNED_COMMAND &&
         update.description === "Pin/Unpin tab",
     ),
   );
@@ -2473,12 +2467,11 @@ test("refreshes fixed shortcut command descriptions including tab commands", asy
 test("dispatches each fixed tab command to the matching tab action", async () => {
   const calls = [];
   const shortcutManager = createShortcutManager({
-    Shared,
     state: {
       runtime: {
         shortcutRuntime: {
           containerIdBySlot: Array.from(
-            { length: Shared.SHORTCUT_SLOT_COUNT },
+            { length: Shortcut.SHORTCUT_SLOT_COUNT },
             () => "",
           ),
         },
@@ -2512,12 +2505,12 @@ test("dispatches each fixed tab command to the matching tab action", async () =>
     },
   });
 
-  await shortcutManager.handleCommand(Shared.OPEN_CURRENT_CONTAINER_TAB_COMMAND);
-  await shortcutManager.handleCommand(Shared.GO_ONE_TAB_LEFT_COMMAND);
-  await shortcutManager.handleCommand(Shared.GO_ONE_TAB_RIGHT_COMMAND);
-  await shortcutManager.handleCommand(Shared.MOVE_TAB_LEFT_COMMAND);
-  await shortcutManager.handleCommand(Shared.MOVE_TAB_RIGHT_COMMAND);
-  await shortcutManager.handleCommand(Shared.TOGGLE_TAB_PINNED_COMMAND);
+  await shortcutManager.handleCommand(Shortcut.OPEN_CURRENT_CONTAINER_TAB_COMMAND);
+  await shortcutManager.handleCommand(Shortcut.GO_ONE_TAB_LEFT_COMMAND);
+  await shortcutManager.handleCommand(Shortcut.GO_ONE_TAB_RIGHT_COMMAND);
+  await shortcutManager.handleCommand(Shortcut.MOVE_TAB_LEFT_COMMAND);
+  await shortcutManager.handleCommand(Shortcut.MOVE_TAB_RIGHT_COMMAND);
+  await shortcutManager.handleCommand(Shortcut.TOGGLE_TAB_PINNED_COMMAND);
 
   assert.deepStrictEqual(calls, [
     "openCurrentContainerTab",

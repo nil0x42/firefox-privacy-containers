@@ -1,4 +1,6 @@
-import Shared from "../utils/shared.js";
+import { normalizeConfig, validateConfig } from "../domain/config.js";
+import { HOST_RULE_MODES } from "../domain/host-rules.js";
+import { PROXY_TYPES } from "../domain/proxies.js";
 import { FIREFOX_DEFAULT_CONTAINER } from "../domain/containers.js";
 import { isRecord } from "../domain/values.js";
   const FORMAT_KIND = "firefox-privacy-containers-config";
@@ -35,7 +37,7 @@ import { isRecord } from "../domain/values.js";
       throw new Error("The imported configuration structure is invalid.");
     }
     const invalidProxy = config.proxies.find(
-      (proxy) => !text(proxy.id) || !Shared.PROXY_TYPES.includes(text(proxy.type)),
+      (proxy) => !text(proxy.id) || !PROXY_TYPES.includes(text(proxy.type)),
     );
     if (invalidProxy) {
       throw new Error("The imported proxy list contains an invalid ID or type.");
@@ -43,7 +45,7 @@ import { isRecord } from "../domain/values.js";
     if (
       config.hostRules.some(
         (rule) =>
-          !text(rule.id) || !Shared.HOST_RULE_MODES.includes(text(rule.mode)),
+          !text(rule.id) || !HOST_RULE_MODES.includes(text(rule.mode)),
       )
     ) {
       throw new Error("The imported Host Rule list contains an invalid ID or mode.");
@@ -66,7 +68,7 @@ import { isRecord } from "../domain/values.js";
       containers: (containers || []).map((container) =>
         containerDescriptor(container),
       ),
-      config: Shared.normalizeConfig(config),
+      config: normalizeConfig(config),
       shortcuts: Object.fromEntries(
         (commands || []).map((command) => [
           command.name,
@@ -120,7 +122,7 @@ import { isRecord } from "../domain/values.js";
       return normalized;
     });
 
-    const validation = Shared.validateConfig(value.config);
+    const validation = validateConfig(value.config);
     if (!validation.valid) {
       throw new Error(`Invalid imported configuration: ${validation.errors.join(" ")}`);
     }
@@ -307,7 +309,7 @@ import { isRecord } from "../domain/values.js";
   }
 
   function hasProxyCredentials(config) {
-    return Shared.normalizeConfig(config).proxies.some(
+    return normalizeConfig(config).proxies.some(
       (proxy) => Boolean(proxy.username || proxy.password),
     );
   }
@@ -354,8 +356,8 @@ import { isRecord } from "../domain/values.js";
   }
 
   function remapConfig(config, containerIdMap) {
-    const normalized = Shared.normalizeConfig(config);
-    return Shared.normalizeConfig({
+    const normalized = normalizeConfig(config);
+    return normalizeConfig({
       ...normalized,
       containerSettings: Object.fromEntries(
         Object.entries(normalized.containerSettings).map(([cookieStoreId, setting]) => [
@@ -373,8 +375,8 @@ import { isRecord } from "../domain/values.js";
   }
 
   function prepareUnlinkedConfig(config) {
-    const normalized = Shared.normalizeConfig(config);
-    return Shared.normalizeConfig({
+    const normalized = normalizeConfig(config);
+    return normalizeConfig({
       ...normalized,
       containerSettings: {},
       hostRules: normalized.hostRules.map((rule) => ({

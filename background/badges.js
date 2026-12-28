@@ -1,14 +1,15 @@
+import { getEffectiveCookieStoreId } from "../domain/hosts.js";
+
 export function createBadgeManager(deps) {
     const {
       state,
       browser,
-      Shared,
       tabIndex,
     } = deps;
     const action = browser.action;
 
     function getBadgeTextForCookieStoreId(cookieStoreId, runtime = state.runtime.proxyRuntime) {
-      const id = Shared.getEffectiveCookieStoreId(cookieStoreId);
+      const id = getEffectiveCookieStoreId(cookieStoreId);
       if (runtime.invalidAssignmentByContainerId[id]) return "!";
       return runtime.planByContainerId[id] ? "P" : "";
     }

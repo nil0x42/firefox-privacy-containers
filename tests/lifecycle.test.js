@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { normalizeConfig } from "../domain/config.js";
+import { FIREFOX_DEFAULT_CONTAINER } from "../domain/containers.js";
+import { clone } from "../domain/values.js";
 import { createLifecycleController } from "../background/lifecycle.js";
-import Shared from "../utils/shared.js";
 
 test("removing a container does not rebuild configuration runtime twice", async () => {
   const cookieStoreId = "firefox-container-1";
-  const config = Shared.normalizeConfig({
+  const config = normalizeConfig({
     containerSettings: {
       [cookieStoreId]: {
         proxyId: "proxy-1",
@@ -27,7 +29,7 @@ test("removing a container does not rebuild configuration runtime twice", async 
       },
       shortcutRuntime: {
         containerIdBySlot: [
-          Shared.FIREFOX_DEFAULT_CONTAINER,
+          FIREFOX_DEFAULT_CONTAINER,
           cookieStoreId,
         ],
       },
@@ -37,14 +39,13 @@ test("removing a container does not rebuild configuration runtime twice", async 
   let refreshedCommandDescriptions = 0;
 
   const lifecycle = createLifecycleController({
-    Shared,
     badges: {
       async updateBadgesForContainers() {},
     },
     browser: {},
     configService: {
       async mutate(mutator) {
-        state.config = mutator(Shared.clone(state.config));
+        state.config = mutator(clone(state.config));
         return { config: state.config };
       },
     },
@@ -57,7 +58,7 @@ test("removing a container does not rebuild configuration runtime twice", async 
       refreshRuntimeParts(parts) {
         refreshedParts.push(parts);
         state.runtime.shortcutRuntime = {
-          containerIdBySlot: [Shared.FIREFOX_DEFAULT_CONTAINER],
+          containerIdBySlot: [FIREFOX_DEFAULT_CONTAINER],
         };
       },
     },

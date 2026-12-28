@@ -1,13 +1,4 @@
-import Shared from "../utils/shared.js";
-import {
-  BACKGROUND_WRITER_ID,
-  BLOCKED_PAGE_ENTRY_TTL_MS,
-  BLOCKED_PAGE_MAX_ENTRIES,
-  BLOCKED_PAGE_PATH,
-  BLOCKED_PAGE_STORAGE_PREFIX,
-  PROXY_CONNECTION_ISOLATION_PREFIX,
-  PROXY_FAILOVER_TIMEOUT_SECONDS,
-} from "./constants.js";
+import * as constants from "./constants.js";
 import { createBackgroundState } from "./state.js";
 import { createTabIndex } from "./tab-index.js";
 import { createRequestContextCache } from "./request-context-cache.js";
@@ -22,61 +13,27 @@ import { createLifecycleController } from "./lifecycle.js";
 import { createEventBinder } from "./events.js";
 import { createConfigService } from "./config-service.js";
 
-const constants = Object.freeze({
-  BACKGROUND_WRITER_ID,
-  BLOCKED_PAGE_ENTRY_TTL_MS,
-  BLOCKED_PAGE_MAX_ENTRIES,
-  BLOCKED_PAGE_PATH,
-  BLOCKED_PAGE_STORAGE_PREFIX,
-  PROXY_CONNECTION_ISOLATION_PREFIX,
-  PROXY_FAILOVER_TIMEOUT_SECONDS,
-});
-
-export function createBackgroundApp(deps = {}) {
-  const browserApi = deps.browser || globalThis.browser;
-  const sharedApi = deps.Shared || Shared;
-  const state = createBackgroundState(sharedApi);
-
-  const tabIndex = createTabIndex({ Shared: sharedApi, state });
-  const containerCache = createContainerCache({
-    browser: browserApi,
-    state,
-  });
-  const requestContextCache = createRequestContextCache({
-    state,
-  });
-  const tabActions = createTabActions({
-    Shared: sharedApi,
-    browser: browserApi,
-    tabIndex,
-  });
-  const badges = createBadgeManager({
-    Shared: sharedApi,
-    browser: browserApi,
-    state,
-    tabIndex,
-  });
-  const runtimeManager = createRuntimeManager({
-    Shared: sharedApi,
-    state,
-    badges,
-  });
+export function createBackgroundApp({ browser = globalThis.browser } = {}) {
+  const state = createBackgroundState();
+  const tabIndex = createTabIndex({ state });
+  const containerCache = createContainerCache({ browser, state });
+  const requestContextCache = createRequestContextCache({ state });
+  const tabActions = createTabActions({ browser });
+  const badges = createBadgeManager({ browser, state, tabIndex });
+  const runtimeManager = createRuntimeManager({ state, badges });
   const configService = createConfigService({
-    Shared: sharedApi,
-    browser: browserApi,
-    writerId: BACKGROUND_WRITER_ID,
+    browser,
+    writerId: constants.BACKGROUND_WRITER_ID,
     prepareChange: runtimeManager.prepareConfigChange,
   });
   const blockedPageStore = createBlockedPageStore({
-    Shared: sharedApi,
-    browser: browserApi,
+    browser,
     constants,
     containerCache,
     state,
     tabActions,
   });
   const requestHandlers = createRequestHandlers({
-    Shared: sharedApi,
     blockedPageStore,
     constants,
     requestContextCache,
@@ -85,15 +42,14 @@ export function createBackgroundApp(deps = {}) {
       lifecycle.initialize().then(() => state.routingReady),
   });
   const shortcuts = createShortcutManager({
-    browser: browserApi,
+    browser,
     containerCache,
     state,
     tabActions,
   });
   const lifecycle = createLifecycleController({
-    Shared: sharedApi,
     badges,
-    browser: browserApi,
+    browser,
     containerCache,
     configService,
     runtimeManager,
@@ -102,10 +58,9 @@ export function createBackgroundApp(deps = {}) {
     tabIndex,
   });
   const events = createEventBinder({
-    Shared: sharedApi,
     badges,
     blockedPageStore,
-    browser: browserApi,
+    browser,
     configService,
     lifecycle,
     requestHandlers,
@@ -114,31 +69,14 @@ export function createBackgroundApp(deps = {}) {
     tabIndex,
   });
 
-  function bindBrowserEvents() {
-    // Event-page listeners must be registered synchronously during startup.
-    events.bindBrowserEvents();
-  }
-
-  function initialize() {
-    return lifecycle.initialize();
-  }
-
   return {
-    BACKGROUND_WRITER_ID,
-    BLOCKED_PAGE_PATH,
-    addHeaders: requestHandlers.addHeaders,
-    bindBrowserEvents,
-    buildBlockedPageUrl: blockedPageStore.buildBlockedPageUrl,
-    buildTabCreateProperties: tabActions.buildTabCreateProperties,
-    cleanupBlockedPageEntries: blockedPageStore.cleanupBlockedPageEntries,
+    bindBrowserEvents: events.bindBrowserEvents,
     createBlockedPageEntry: blockedPageStore.createBlockedPageEntry,
-    createBackgroundApp,
     configService,
     enforceHostRules: requestHandlers.enforceHostRules,
     getBlockedPageContextPayload: blockedPageStore.getBlockedPageContextPayload,
     getBlockedPageEntry: blockedPageStore.getBlockedPageEntry,
-    handleRuntimeMessage: events.handleRuntimeMessage,
-    initialize,
+    initialize: lifecycle.initialize,
     openBlockedUrlInContainer: blockedPageStore.openBlockedUrlInContainer,
     rebuildRuntime: runtimeManager.rebuildRuntime,
     removeBlockedPageEntriesForTab: blockedPageStore.removeBlockedPageEntriesForTab,
@@ -147,14 +85,13 @@ export function createBackgroundApp(deps = {}) {
     setProxy: requestHandlers.setProxy,
     state,
     updateAllBadges: badges.updateAllBadges,
-    updateBadgeForTab: badges.updateBadgeForTab,
     updateBadgesForContainers: badges.updateBadgesForContainers,
-    withContainer: tabActions.withContainer,
   };
 }
 
-if (globalThis.browser && Shared) {
+if (globalThis.browser) {
   const app = createBackgroundApp();
+  // Event-page listeners must be registered synchronously during startup.
   app.bindBrowserEvents();
   app.initialize().catch((error) => {
     console.error("Failed to initialize Privacy Containers", error);

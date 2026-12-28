@@ -1,8 +1,9 @@
+import { cleanupRemovedContainer } from "../domain/config.js";
+
 export function createLifecycleController(deps) {
     const {
       state,
       browser,
-      Shared,
       runtimeManager,
       containerCache,
       tabIndex,
@@ -67,7 +68,7 @@ export function createLifecycleController(deps) {
 
       if (hadSetting) {
         await configService.mutate(
-          (config) => Shared.cleanupRemovedContainer(config, cookieStoreId),
+          (config) => cleanupRemovedContainer(config, cookieStoreId),
         );
       }
 

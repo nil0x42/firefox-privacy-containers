@@ -1,5 +1,7 @@
-export function createBackgroundState(Shared) {
-  const config = Shared.createDefaultConfig();
+import { compileRuntime, createDefaultConfig } from "../domain/config.js";
+
+export function createBackgroundState() {
+  const config = createDefaultConfig();
   return {
     badgeTextByTabId: new Map(),
     config,
@@ -11,6 +13,6 @@ export function createBackgroundState(Shared) {
     requestContextCachePrimary: { requestId: "", context: null },
     requestContextCacheSecondary: { requestId: "", context: null },
     routingReady: false,
-    runtime: Shared.compileRuntime(config, []),
+    runtime: compileRuntime(config, []),
   };
 }

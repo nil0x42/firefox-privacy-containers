@@ -3,8 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { createConfigBundle } from "../domain/config.js";
 import { JSDOM } from "jsdom";
-import Shared from "../utils/shared.js";
 import { main } from "../options/app.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -23,7 +23,7 @@ test("initializes the options page from Firefox-owned state", async () => {
   const storageValues = {
     optionsUi: { activeTab: "containers" },
   };
-  const bundle = Shared.createConfigBundle({
+  const bundle = createConfigBundle({
     proxies: [{
       id: "proxy-1",
       title: "Burp",
@@ -123,7 +123,7 @@ test("initializes the options page from Firefox-owned state", async () => {
           savedRevision += 1;
           return {
             ok: true,
-            bundle: Shared.createConfigBundle(message.config, {
+            bundle: createConfigBundle(message.config, {
               revision: savedRevision,
               writer: "options",
             }),

@@ -1,8 +1,9 @@
-import Shared from "../utils/shared.js";
+import { createConfigMeta, createDefaultConfig, normalizeConfigBundle } from "../domain/config.js";
+import { clone } from "../domain/values.js";
 import { createId } from "../domain/ids.js";
 
 export function createOptionsState() {
-  const defaultConfig = Shared.createDefaultConfig();
+  const defaultConfig = createDefaultConfig();
   return {
     activeTab: "containers",
     colorChoices: [],
@@ -18,8 +19,8 @@ export function createOptionsState() {
     pendingIdentitySaves: new Map(),
     pendingRemoteBundle: null,
     pendingSaveMessage: "Saved.",
-    persistedConfig: Shared.clone(defaultConfig),
-    persistedMeta: Shared.createConfigMeta(),
+    persistedConfig: clone(defaultConfig),
+    persistedMeta: createConfigMeta(),
     saveBlockedReason: "",
     draftVersion: 0,
     dirty: false,
@@ -56,7 +57,7 @@ export function createConfigDraftController({
 
   function syncDraftWithPersistedBundle(bundle) {
     setPersistedBundle(bundle);
-    state.config = Shared.clone(state.persistedConfig);
+    state.config = clone(state.persistedConfig);
     state.draftVersion += 1;
     state.dirty = false;
     state.saveBlockedReason = "";
@@ -79,7 +80,7 @@ export function createConfigDraftController({
   }
 
   function receiveRemoteBundle(bundle) {
-    const normalizedBundle = Shared.normalizeConfigBundle(bundle);
+    const normalizedBundle = normalizeConfigBundle(bundle);
     if (normalizedBundle.meta.revision <= state.persistedMeta.revision) {
       return "ignored";
     }
@@ -151,7 +152,7 @@ export function createConfigDraftController({
     }
 
     state.saveInFlight = true;
-    const snapshot = Shared.clone(state.config);
+    const snapshot = clone(state.config);
     const expectedRevision = state.persistedMeta.revision;
     const requestedDraftVersion = state.draftVersion;
     const successMessage = state.pendingSaveMessage;
@@ -165,7 +166,7 @@ export function createConfigDraftController({
       .then((savedBundle) => {
         setPersistedBundle(savedBundle);
         if (state.draftVersion === requestedDraftVersion) {
-          state.config = Shared.clone(savedBundle.config);
+          state.config = clone(savedBundle.config);
         }
         if (suppressSaveStatus) {
           clearStatus();

@@ -1,7 +1,14 @@
+import { compileRuntime } from "../domain/config.js";
+import { getHostRuleDecisionForNormalizedHost } from "../domain/host-rules.js";
+import { buildRequestContext, getEffectiveCookieStoreId } from "../domain/hosts.js";
+import {
+  getProxyTypeLabel,
+  resolveCompiledProxyRoute,
+  resolveProxyAssignment,
+} from "../domain/proxies.js";
 import { getActionableTabValidation } from "../domain/tabs.js";
 import * as Container from "../domain/containers.js";
 import * as OptionsUi from "../domain/ui-state.js";
-import Shared from "../utils/shared.js";
 import { getConfigBundle } from "../options/config-client.js";
 import { getCookies } from "../utils/cookies.js";
 import { setSvgIcon as setIcon } from "../ui/icons.js";
@@ -231,7 +238,7 @@ function getProxyDetail(proxy) {
     return "";
   }
 
-  const parts = [Shared.getProxyTypeLabel(proxy.type)];
+  const parts = [getProxyTypeLabel(proxy.type)];
   if (proxy.host && proxy.port) {
     parts.push(`${proxy.host}:${proxy.port}`);
   }
@@ -384,8 +391,8 @@ function getCurrentContainer(containers, cookieStoreId, identitiesAvailable) {
     cookieStoreId,
     exists: !identitiesAvailable,
     name: identitiesAvailable
-      ? `Missing container (${Shared.getContainerTechnicalLabel(cookieStoreId)})`
-      : Shared.getContainerTechnicalLabel(cookieStoreId) || "Unavailable",
+      ? `Missing container (${Container.getContainerTechnicalLabel(cookieStoreId)})`
+      : Container.getContainerTechnicalLabel(cookieStoreId) || "Unavailable",
   };
 }
 
@@ -404,7 +411,7 @@ async function loadTabContext() {
   const containers = containersResult.status === "fulfilled"
     ? containersResult.value
     : [];
-  const cookieStoreId = Shared.getEffectiveCookieStoreId(state.tab.cookieStoreId);
+  const cookieStoreId = getEffectiveCookieStoreId(state.tab.cookieStoreId);
   const context = {
     assignment: null,
     container: getCurrentContainer(
@@ -423,18 +430,18 @@ async function loadTabContext() {
 
   if (bundleResult.status === "fulfilled") {
     const config = bundleResult.value.config;
-    const runtime = Shared.compileRuntime(config, containers);
-    const requestContext = Shared.buildRequestContext({
+    const runtime = compileRuntime(config, containers);
+    const requestContext = buildRequestContext({
       cookieStoreId,
       method: "GET",
       url: state.tab.url,
     });
-    context.assignment = Shared.resolveProxyAssignment(config, cookieStoreId);
-    context.route = Shared.resolveCompiledProxyRoute(
+    context.assignment = resolveProxyAssignment(config, cookieStoreId);
+    context.route = resolveCompiledProxyRoute(
       runtime.proxyRuntime,
       requestContext,
     );
-    context.hostDecision = Shared.getHostRuleDecisionForNormalizedHost(
+    context.hostDecision = getHostRuleDecisionForNormalizedHost(
       runtime.hostRuleRuntime,
       context.route.context.normalizedHost || getHostname(state.tab.url),
       cookieStoreId,
