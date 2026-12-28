@@ -114,30 +114,6 @@ function ensureTabLayoutRoot() {
   return layout;
 }
 
-function captureActiveFieldFocus() {
-  const active = document.activeElement;
-  if (
-    !active ||
-    !(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)
-  ) {
-    state.pendingFocusRestore = null;
-    return;
-  }
-
-  const focusId = active.dataset.focusId;
-  if (!focusId) {
-    state.pendingFocusRestore = null;
-    return;
-  }
-
-  state.pendingFocusRestore = {
-    focusId,
-    selectionStart:
-      typeof active.selectionStart === "number" ? active.selectionStart : null,
-    selectionEnd: typeof active.selectionEnd === "number" ? active.selectionEnd : null,
-  };
-}
-
 function restorePendingFieldFocus() {
   const pending = state.pendingFocusRestore;
   state.pendingFocusRestore = null;
@@ -347,6 +323,7 @@ async function revealOptionsTarget(target) {
 }
 
 async function navigateToOptionsTarget(target, updateLocation = false) {
+  if (state.pendingIdentitySaves.size) await flushPendingIdentitySaves();
   if (siteData) {
     if (target.tabId === "site-data" && !target.targetId) return;
     if (!siteData.dispose()) {
@@ -672,7 +649,8 @@ function findContainerNameConflict(
         return false;
       }
 
-      return normalizeVisibleContainerName(slotEntry.name) === normalizedName;
+      const pending = state.pendingIdentitySaves.get(slotEntry.cookieStoreId);
+      return normalizeVisibleContainerName(pending?.draft.name || slotEntry.name) === normalizedName;
     }) || null
   );
 }
@@ -2665,49 +2643,16 @@ async function applyContainerReorderTransaction({
   }
 }
 
-function getOrCreatePendingIdentitySave(cookieStoreId) {
-  if (!state.pendingIdentitySaves.has(cookieStoreId)) {
-    state.pendingIdentitySaves.set(cookieStoreId, {
-      draft: null,
-      promise: Promise.resolve(),
-      timer: 0,
-    });
-  }
-
-  return state.pendingIdentitySaves.get(cookieStoreId);
-}
-
-function cancelPendingIdentitySave(cookieStoreId) {
+async function cancelPendingIdentitySave(cookieStoreId) {
   const entry = state.pendingIdentitySaves.get(cookieStoreId);
-  if (!entry) {
-    return Promise.resolve();
-  }
-
-  if (entry.timer) {
-    window.clearTimeout(entry.timer);
-    entry.timer = 0;
-  }
-
-  return entry.promise.catch(() => undefined);
-}
-
-async function renderActiveTabContentPreservingScrollPosition() {
-  // Rebuilding the focused color picker can make Firefox adjust the viewport.
-  const scrollX = window.scrollX;
-  const scrollY = window.scrollY;
-
-  await renderActiveTabContent();
-  await nextAnimationFrame();
-  window.scrollTo(scrollX, scrollY);
+  if (!entry) return;
+  window.clearTimeout(entry.timer);
+  state.pendingIdentitySaves.delete(cookieStoreId);
+  await entry.promise.catch(() => undefined);
 }
 
 function discardPendingIdentitySaves() {
-  state.pendingIdentitySaves.forEach((entry) => {
-    if (entry.timer) {
-      window.clearTimeout(entry.timer);
-      entry.timer = 0;
-    }
-  });
+  for (const entry of state.pendingIdentitySaves.values()) window.clearTimeout(entry.timer);
   state.pendingIdentitySaves.clear();
 }
 
@@ -2715,15 +2660,20 @@ function commitContainerIdentitySave(cookieStoreId, entry, draft) {
   entry.promise = entry.promise
     .catch(() => undefined)
     .then(async () => {
-      captureActiveFieldFocus();
-      await withContainerStateLock(() =>
+      const updated = await withContainerStateLock(() =>
         browser.contextualIdentities.update(cookieStoreId, draft),
       );
-      await refreshState({ preserveDraft: true });
-      await renderActiveTabContentPreservingScrollPosition();
+      const current = getCurrentLiveContainer(cookieStoreId);
+      if (!current || state.pendingIdentitySaves.get(cookieStoreId) !== entry) return;
+      const renamed = current.name !== updated.name;
+      Object.assign(current, updated);
+      // The card already shows the edit. Only duplicate-name warnings span cards.
+      if (renamed && document.querySelector(".duplicate-name-badge") && entry.draft === draft) {
+        await renderActiveTabContent();
+      }
     })
     .finally(() => {
-      if (!entry.timer && entry.draft === draft) {
+      if (entry.draft === draft && state.pendingIdentitySaves.get(cookieStoreId) === entry) {
         state.pendingIdentitySaves.delete(cookieStoreId);
       }
     });
@@ -2732,13 +2682,13 @@ function commitContainerIdentitySave(cookieStoreId, entry, draft) {
 }
 
 function scheduleContainerIdentitySave(cookieStoreId, draft, delay) {
-  const entry = getOrCreatePendingIdentitySave(cookieStoreId);
-  entry.draft = draft;
-
-  if (entry.timer) {
-    window.clearTimeout(entry.timer);
+  let entry = state.pendingIdentitySaves.get(cookieStoreId);
+  if (!entry) {
+    entry = { promise: Promise.resolve() };
+    state.pendingIdentitySaves.set(cookieStoreId, entry);
   }
-
+  entry.draft = draft;
+  window.clearTimeout(entry.timer);
   entry.timer = window.setTimeout(() => {
     entry.timer = 0;
     commitContainerIdentitySave(cookieStoreId, entry, entry.draft).catch((error) => {
@@ -3538,6 +3488,7 @@ function createContainerCard(
     identityError.hidden = true;
     identityError.textContent = "";
     slotEntry.name = normalizedName;
+    main.querySelector(".identity-trigger").setAttribute("aria-label", `Edit appearance for ${normalizedName}`);
 
     scheduleContainerIdentitySave(
       slotEntry.cookieStoreId,
@@ -3589,6 +3540,8 @@ function renderContainersList(root, containerIntegrity) {
   const ambiguous = new Set(containerIntegrity.ambiguousContainerIds);
   const proxyChoices = getProxyChoices(state.config.proxies);
   for (const slot of Container.getContainerSlots(state.containers)) {
+    const pending = state.pendingIdentitySaves.get(slot.cookieStoreId);
+    if (pending) Object.assign(slot, pending.draft);
     root.append(createContainerCard(
       slot, Math.max(0, slot.slot - 1), state.containers.length, ambiguous, proxyChoices,
     ));

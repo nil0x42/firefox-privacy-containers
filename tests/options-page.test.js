@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createConfigBundle } from "../domain/config.js";
 import { JSDOM } from "jsdom";
@@ -22,6 +23,8 @@ test("initializes the options page from Firefox-owned state", async () => {
   const documentValue = dom.window.document;
   const scannedStores = [];
   let platformReads = 0;
+  let identityReads = 0;
+  const changed = Promise.withResolvers();
   const storageValues = {
     optionsUi: { activeTab: "containers" },
   };
@@ -101,13 +104,20 @@ test("initializes the options page from Firefox-owned state", async () => {
     },
     contextualIdentities: {
       async getSupportedColors() {
-        return [{ color: "blue", colorCode: "#218bff" }];
+        return [{ color: "blue", colorCode: "#218bff" }, { color: "red", colorCode: "#d1242f" }];
       },
       async getSupportedIcons() {
         return [{ icon: "briefcase", iconUrl: containers[0].iconUrl }];
       },
       async query() {
-        return containers;
+        identityReads++;
+        return containers.map((item) => ({ ...item }));
+      },
+      async update(id, draft) {
+        const current = containers.find((item) => item.cookieStoreId === id);
+        Object.assign(current, draft);
+        changed.resolve();
+        return { ...current };
       },
     },
     runtime: {
@@ -187,6 +197,25 @@ test("initializes the options page from Firefox-owned state", async () => {
 
     const getTabButton = (title) => [...documentValue.querySelectorAll(".tab-button")]
       .find((button) => button.textContent.includes(title));
+    const nameInput = documentValue.querySelector(".container-card .card-title-input:not(:disabled)");
+    nameInput.value = "Work team";
+    nameInput.oninput();
+    documentValue.querySelector(".identity-trigger").click();
+    const color = documentValue.querySelector(".container-identity-color-option:not(.selected)");
+    color.click();
+    const editing = documentValue.querySelector(".container-card textarea");
+    editing.value = "X-Unfinished";
+    editing.focus();
+    await changed.promise;
+    await setImmediate();
+    assert.equal(identityReads, 1);
+    assert.equal(containers[0].color, "red");
+    assert.equal(containers[0].name, "Work team");
+    assert.equal(documentValue.activeElement, editing);
+    assert.equal(editing.value, "X-Unfinished");
+    assert.ok(color.isConnected);
+    assert.ok(color.classList.contains("selected"));
+
     assert.deepEqual(scannedStores, []);
     await getTabButton("Site Data").onclick();
     assert.deepEqual(scannedStores, ["firefox-default", "firefox-container-1"]);
@@ -215,7 +244,7 @@ test("initializes the options page from Firefox-owned state", async () => {
     assert.equal(tools.children.length, 2);
     assert.equal(documentValue.querySelector(".site-data"), null);
     assert.ok(proxyContainerLink, documentValue.querySelector(".proxy-card").textContent);
-    assert.match(proxyContainerLink.textContent, /Work/);
+    assert.match(proxyContainerLink.textContent, /Work team/);
     assert.strictEqual(
       proxyContainerLink.href,
       "moz-extension://test/options/app.html#containers?focus=firefox-container-1",

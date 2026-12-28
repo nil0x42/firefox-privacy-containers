@@ -222,8 +222,8 @@ try {
     color.click();
     await waitFor(async () => (await browser.contextualIdentities.get(admin.cookieStoreId)).color === expectedColor,
       "container color saved");
-    await waitFor(() => !color.isConnected && query(".container-identity-color-option.selected")?.title === color.title,
-      "appearance menu stays open after save");
+    equal(query(".container-identity-color-option.selected") === color, true,
+      "appearance menu keeps the selected button in place after save");
     query(".identity-trigger").click();
     equal(query(".container-identity-popover"), null, "appearance menu released");
     for (const [title, section, selector] of [["Proxies", "proxies", ".proxy-card"], ["Host Rules", "host-rules", ".host-rule-card"]]) {
