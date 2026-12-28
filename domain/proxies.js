@@ -140,10 +140,6 @@ export function normalizeProxyId(value) {
   return proxyId === "direct" ? "" : proxyId;
 }
 
-export function normalizeProxyTitleKey(value) {
-  return normalizeText(value).toLowerCase();
-}
-
 export function isSocksProxyType(type) {
   return getProxyTypePolicy(type).socksFamily;
 }

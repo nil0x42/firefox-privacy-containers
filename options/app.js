@@ -2,7 +2,7 @@ import * as Config from "../domain/config.js";
 import { headersToMultilineText, parseHeaderLines } from "../domain/headers.js";
 import * as HostRules from "../domain/host-rules.js";
 import * as Proxies from "../domain/proxies.js";
-import * as IdentityChoices from "./contextual-identities.js";
+import { getSupportedIdentityChoices } from "./contextual-identities.js";
 import {
   getConfigBundle,
   getOptionsSnapshot,
@@ -10,6 +10,7 @@ import {
 } from "./config-client.js";
 import * as OptionsUi from "../domain/ui-state.js";
 import * as Container from "../domain/containers.js";
+import { nameKey, normalizeText } from "../domain/values.js";
 import { reorderContainer, withContainerStateLock } from "./container-order.js";
 import { recoverPendingImport } from "./container-import.js";
 import { createTransferActions } from "./transfer-actions.js";
@@ -280,101 +281,15 @@ function createCardKindBadge(label) {
   return element("span", "identity-badge card-kind-badge", label);
 }
 
-function findContainerNameConflict(
-  name,
-  excludedCookieStoreId,
-  containers = state.containers,
-) {
-  const normalizedName = Container.normalizeContainerIdentityName(name);
-  if (!normalizedName) {
-    return null;
-  }
-
-  return (
-    Container.getContainerSlots(containers).find((slotEntry) => {
-      if (slotEntry.cookieStoreId === excludedCookieStoreId) {
-        return false;
-      }
-
-      const pending = state.pendingIdentitySaves.get(slotEntry.cookieStoreId);
-      return Container.normalizeContainerIdentityName(pending?.draft.name || slotEntry.name) === normalizedName;
-    }) || null
-  );
-}
-
 function getCurrentLiveContainer(cookieStoreId) {
-  return (
-    state.containers.find((container) => container.cookieStoreId === cookieStoreId) ||
-    null
-  );
+  return state.containers.find((item) => item.cookieStoreId === cookieStoreId);
 }
 
-function canKeepContainerVisibleName(cookieStoreId, name) {
-  const current = getCurrentLiveContainer(cookieStoreId);
-  if (!current) {
-    return false;
-  }
-
-  return (
-    Container.normalizeContainerIdentityName(current.name) ===
-    Container.normalizeContainerIdentityName(name)
-  );
-}
-
-function createAvailableNumberedName(prefix, existingCount, hasConflict) {
-  let nextNumber = existingCount + 1;
-
-  while (hasConflict(`${prefix} ${nextNumber}`)) {
-    nextNumber += 1;
-  }
-
-  return `${prefix} ${nextNumber}`;
-}
-
-function findHostRuleNameConflict(name, excludedRuleId) {
-  const normalizedName = HostRules.normalizeHostRuleName(name).toLowerCase();
-  if (!normalizedName) {
-    return null;
-  }
-
-  return (
-    state.config.hostRules.find((rule) => {
-      if (rule.id === excludedRuleId) {
-        return false;
-      }
-
-      return HostRules.normalizeHostRuleName(rule.name).toLowerCase() === normalizedName;
-    }) || null
-  );
-}
-
-function getNextContainerGeneratedName(containers = state.containers) {
-  return createAvailableNumberedName("Container", containers.length, (name) =>
-    Boolean(findContainerNameConflict(name, "", containers)),
-  );
-}
-
-function getNextProxyGeneratedTitle() {
-  return createAvailableNumberedName("Proxy", state.config.proxies.length, (title) =>
-    Boolean(findProxyTitleConflict(title, "")),
-  );
-}
-
-function getNextHostRuleGeneratedName() {
-  return createAvailableNumberedName(
-    "Host Rule",
-    state.config.hostRules.length,
-    (name) => Boolean(findHostRuleNameConflict(name, "")),
-  );
-}
-
-function pickRandomPropertyValue(entries, key, fallbackValue) {
-  if (!Array.isArray(entries) || !entries.length) {
-    return fallbackValue;
-  }
-
-  const entry = entries[Math.floor(Math.random() * entries.length)];
-  return entry && entry[key] ? entry[key] : fallbackValue;
+function nextCardName(prefix, names) {
+  const used = new Set(names.map(nameKey));
+  let number = names.length + 1;
+  while (used.has(nameKey(`${prefix} ${number}`))) number++;
+  return `${prefix} ${number}`;
 }
 
 function createContainerIntegrityAlert(title, subtitle, items) {
@@ -678,61 +593,20 @@ function createToggleOption(labelText, checkbox, helpText) {
   });
 }
 
-function findProxyTitleConflict(title, excludedProxyId) {
-  const normalizedTitle = Proxies.normalizeProxyTitleKey(title);
-  if (!normalizedTitle) {
-    return null;
-  }
-
-  return (
-    state.config.proxies.find((proxy) => {
-      if (proxy.id === excludedProxyId) {
-        return false;
-      }
-
-      return Proxies.normalizeProxyTitleKey(proxy.title) === normalizedTitle;
-    }) || null
-  );
-}
-
 async function createContainerAndFocus() {
-  const { created, title } = await withContainerStateLock(async () => {
+  const pick = (choices) => choices[Math.floor(Math.random() * choices.length)];
+  if (state.pendingIdentitySaves.size) await flushPendingIdentitySaves();
+  const { cookieStoreId } = await withContainerStateLock(async () => {
     const containers = await browser.contextualIdentities.query({});
-    const nextTitle = getNextContainerGeneratedName(containers);
-    const icon = pickRandomPropertyValue(
-      state.iconChoices,
-      "icon",
-      IdentityChoices.FALLBACK_ICONS[0]?.icon || "circle",
-    );
-    const color = pickRandomPropertyValue(
-      state.colorChoices,
-      "color",
-      IdentityChoices.FALLBACK_COLORS[0]?.color || "blue",
-    );
-
-    return {
-      created: await browser.contextualIdentities.create({
-        name: nextTitle,
-        icon,
-        color,
-      }),
-      title: nextTitle,
-    };
+    return browser.contextualIdentities.create({
+      name: nextCardName("Container", containers.map(({ name }) => name)),
+      icon: pick(state.iconChoices).icon,
+      color: pick(state.colorChoices).color,
+    });
   });
-  await refreshState();
-
-  const cookieStoreId =
-    created?.cookieStoreId ||
-    state.containers.find(
-      (container) =>
-        Container.normalizeContainerIdentityName(container.name) ===
-        Container.normalizeContainerIdentityName(title),
-    )?.cookieStoreId ||
-    "";
-
-  await render();
-  if (cookieStoreId) focusNewCard("containers", cookieStoreId);
-  setStatus("Container created.", false);
+  await refreshOptions();
+  focusNewCard("containers", cookieStoreId);
+  setStatus("Container created.");
 }
 
 async function commitConfigChange(nextConfig, message) {
@@ -857,10 +731,9 @@ async function moveContainerCard({ slotEntry, index, direction, card }) {
 }
 
 async function createProxyAndFocus() {
-  const title = getNextProxyGeneratedTitle();
   const proxy = Proxies.normalizeProxy({
     id: Proxies.createProxyId(),
-    title,
+    title: nextCardName("Proxy", state.config.proxies.map((proxy) => proxy.title)),
     type: "http",
     host: "",
     port: 8080,
@@ -879,10 +752,9 @@ async function createProxyAndFocus() {
 }
 
 async function createHostRuleAndFocus() {
-  const title = getNextHostRuleGeneratedName();
   const rule = HostRules.normalizeHostRuleCard({
     id: HostRules.createHostRuleId(),
-    name: title,
+    name: nextCardName("Host Rule", state.config.hostRules.map((rule) => rule.name)),
     enabled: true,
     mode: "blacklist",
     patterns: [],
@@ -1158,13 +1030,7 @@ function assertContainerCanBeDeleted(config, container) {
   }
 }
 
-function createContainerCard(
-  slotEntry,
-  index,
-  totalCustomContainers,
-  ambiguousContainerIds,
-  proxyChoices,
-) {
+function createContainerCard(slotEntry, slots, ambiguousContainerIds, proxyChoices) {
   const isDefault = slotEntry.isDefault;
   if (!isDefault) {
     slotEntry.icon ||= state.iconChoices[0]?.icon || "";
@@ -1205,9 +1071,10 @@ function createContainerCard(
   if (proxyBadge) headerActions.append(proxyBadge);
 
   if (!isDefault) {
+    const index = slotEntry.slot - 1;
     appendCollectionMoveActions(headerActions, {
       index,
-      totalItems: totalCustomContainers,
+      totalItems: slots.length - 1,
       onMove: (direction) =>
         moveContainerCard({ slotEntry, index, direction, card }),
     });
@@ -1288,15 +1155,18 @@ function createContainerCard(
   const headersError = appendInlineError(sidePanel);
 
   function saveIdentity(delay) {
-    const normalizedName = Container.normalizeContainerName(nameInput.value);
+    const normalizedName = normalizeText(nameInput.value);
     if (!normalizedName) {
       identityError.textContent = "Container name is required.";
       identityError.hidden = false;
       return;
     }
 
-    const conflict = findContainerNameConflict(normalizedName, slotEntry.cookieStoreId);
-    if (conflict && !canKeepContainerVisibleName(slotEntry.cookieStoreId, normalizedName)) {
+    const key = nameKey(normalizedName);
+    // Firefox can already have duplicate names. Allow appearance changes on those cards.
+    const unchangedDuplicate = isAmbiguous && nameKey(getCurrentLiveContainer(slotEntry.cookieStoreId)?.name) === key;
+    const conflict = !unchangedDuplicate && slots.find((other) => other !== slotEntry && nameKey(other.name) === key);
+    if (conflict) {
       identityError.textContent = `Container name already used by "${conflict.name}".`;
       identityError.hidden = false;
       return;
@@ -1344,12 +1214,11 @@ function createContainerCard(
 function renderContainersList(root, containerIntegrity) {
   const ambiguous = new Set(containerIntegrity.ambiguousContainerIds);
   const proxyChoices = getProxyChoices(state.config.proxies);
-  for (const slot of Container.getContainerSlots(state.containers)) {
+  const slots = Container.getContainerSlots(state.containers);
+  for (const slot of slots) {
     const pending = state.pendingIdentitySaves.get(slot.cookieStoreId);
     if (pending) Object.assign(slot, pending.draft);
-    root.append(createContainerCard(
-      slot, Math.max(0, slot.slot - 1), state.containers.length, ambiguous, proxyChoices,
-    ));
+    root.append(createContainerCard(slot, slots, ambiguous, proxyChoices));
   }
 }
 
@@ -1571,7 +1440,9 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
   }
 
   function applyDraft(delay) {
-    const titleConflict = findProxyTitleConflict(draft.title, draft.id);
+    const key = nameKey(draft.title);
+    const titleConflict = key && state.config.proxies.find((item) =>
+      item.id !== draft.id && nameKey(item.title) === key);
     if (titleConflict) {
       error.hidden = false;
       error.textContent = `Proxy title already used by "${Proxies.getProxyDisplayName(titleConflict)}".`;
@@ -1861,7 +1732,7 @@ function createHostRuleCard(
     draft = {
       ...previous,
       ...change,
-      name: HostRules.normalizeHostRuleName(nameInput.value),
+      name: normalizeText(nameInput.value),
       patterns: parsed.patterns,
     };
     state.config.hostRules[targetIndex] = draft;
@@ -2058,7 +1929,7 @@ async function main() {
   const [ui, recovery, choices] = await Promise.all([
     initialTarget ? null : OptionsUi.loadOptionsUi(browser),
     recoverPendingImport(),
-    IdentityChoices.getSupportedIdentityChoices(browser),
+    getSupportedIdentityChoices(browser),
   ]);
   state.colorChoices = choices.colors;
   state.iconChoices = choices.icons;

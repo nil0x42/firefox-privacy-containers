@@ -1,15 +1,7 @@
 import { SHORTCUT_SLOT_COUNT } from "./shortcuts.js";
-import { normalizeText } from "./values.js";
+import { nameKey, normalizeText } from "./values.js";
 
 export const FIREFOX_DEFAULT_CONTAINER = "firefox-default";
-
-export function normalizeContainerName(value) {
-  return normalizeText(value);
-}
-
-export function normalizeContainerIdentityName(value) {
-  return normalizeContainerName(value).toLowerCase();
-}
 
 export function getContainerTechnicalLabel(cookieStoreId) {
   const normalized = normalizeText(cookieStoreId);
@@ -36,7 +28,7 @@ export function getContainerSlots(containers) {
     ...(Array.isArray(containers) ? containers : []).map((container, index) => ({
       slot: index + 1,
       cookieStoreId: normalizeText(container.cookieStoreId),
-      name: normalizeContainerName(container.name) || `Container ${index + 1}`,
+      name: normalizeText(container.name) || `Container ${index + 1}`,
       icon: normalizeText(container.icon),
       iconUrl: normalizeText(container.iconUrl),
       color: normalizeText(container.color),
@@ -57,7 +49,7 @@ export function getContainerSlot(containers, slot) {
 export function getDuplicateLiveContainerGroups(containers) {
   const groupsByName = new Map();
   for (const slotEntry of getContainerSlots(containers)) {
-    const normalizedName = normalizeContainerIdentityName(slotEntry.name);
+    const normalizedName = nameKey(slotEntry.name);
     if (!normalizedName) {
       continue;
     }

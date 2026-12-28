@@ -8,10 +8,6 @@ import { normalizeBoolean, normalizeText } from "./values.js";
 
 export const HOST_RULE_MODES = Object.freeze(["blacklist", "whitelist"]);
 
-export function normalizeHostRuleName(value) {
-  return normalizeText(value);
-}
-
 function normalizeHostRuleEnabled(value) {
   return normalizeBoolean(value, true);
 }
@@ -175,7 +171,7 @@ export function normalizeHostRuleCard(rule, fallbackId) {
   const source = rule && typeof rule === "object" ? rule : {};
   return {
     id: normalizeText(source.id) || fallbackId || createHostRuleId(),
-    name: normalizeHostRuleName(source.name),
+    name: normalizeText(source.name),
     enabled: normalizeHostRuleEnabled(source.enabled),
     mode: normalizeHostRuleMode(source.mode),
     patterns: normalizeHostRulePatterns(source.patterns),

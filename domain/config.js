@@ -1,11 +1,7 @@
 import { isValidHeaderValue, normalizeHeaderEntries } from "./headers.js";
 import { normalizeHostRules } from "./host-rules.js";
-import {
-  normalizeProxy,
-  normalizeProxyId,
-  normalizeProxyTitleKey,
-} from "./proxies.js";
-import { isRecord, normalizeBoolean, normalizeText } from "./values.js";
+import { normalizeProxy, normalizeProxyId } from "./proxies.js";
+import { isRecord, nameKey, normalizeBoolean, normalizeText } from "./values.js";
 
 export const CONFIG_KEY = "config";
 export const CONFIG_SCHEMA_VERSION = 4;
@@ -111,7 +107,7 @@ export function validateConfig(config) {
     }
 
     if (proxy.title) {
-      const normalizedTitle = normalizeProxyTitleKey(proxy.title);
+      const normalizedTitle = nameKey(proxy.title);
       if (proxyTitles.has(normalizedTitle)) {
         errors.push(`Duplicate proxy title: ${proxy.title}`);
       } else {

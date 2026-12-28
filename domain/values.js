@@ -25,3 +25,7 @@ export function normalizeBoolean(value, fallback) {
 export function normalizeText(value) {
   return value == null ? "" : String(value).trim();
 }
+
+export function nameKey(value) {
+  return normalizeText(value).toLowerCase();
+}

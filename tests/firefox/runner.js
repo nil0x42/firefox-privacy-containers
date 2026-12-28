@@ -307,6 +307,33 @@ try {
     equal(await shortcut(after), "", "shortcut cleared from its new slot");
   });
 
+  await test("new containers and duplicate warnings use pending names", async () => {
+    const url = browser.runtime.getURL(`options/app.html#containers?focus=${user.cookieStoreId}`);
+    const tab = await createTab(url);
+    await browser.tabs.update(tab.id, { active: true });
+    const doc = await waitFor(() => {
+      const current = extensionView(url)?.document;
+      return current?.querySelector(".container-card") && !current.hidden && current;
+    }, "visible containers");
+    const count = doc.querySelectorAll(".container-card").length;
+    const pending = `Container ${count}`;
+    function rename(storeId, name) {
+      const card = doc.getElementById(`containers:${storeId}`);
+      const input = card.querySelector(".card-title-input");
+      input.value = name;
+      input.dispatchEvent(new doc.defaultView.Event("input"));
+      return card;
+    }
+    rename(admin.cookieStoreId, pending);
+    const duplicate = rename(user.cookieStoreId, ` ${pending.toUpperCase()} `);
+    equal(duplicate.querySelector(".inline-error:not([hidden])")?.textContent,
+      `Container name already used by "${pending}".`, "visible name in warning");
+    await doc.querySelector(".header-primary-action").onclick();
+    equal(doc.activeElement.value, `Container ${count + 1}`, "new name skips the pending edit");
+    equal((await browser.contextualIdentities.get(admin.cookieStoreId)).name, pending, "rename saved");
+    equal((await browser.contextualIdentities.get(user.cookieStoreId)).name, user.name, "duplicate rejected");
+  });
+
   await test("imports replace foreign containers and update same-profile containers in place", async () => {
     const url = browser.runtime.getURL("options/app.html#containers");
     const tab = await createTab(url);

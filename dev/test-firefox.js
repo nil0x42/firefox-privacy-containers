@@ -137,7 +137,7 @@ async function verifyResults() {
   const report = await result;
   for (const name of report.passed || []) console.log(`PASS ${name}`);
   assert.ok(!report.error, report.error);
-  assert.equal(report.passed?.length, 24, "Not all browser scenarios completed");
+  assert.equal(report.passed?.length, 25, "Not all browser scenarios completed");
   console.log(`Firefox ${report.firefox}: all integration scenarios passed`);
 }
 
