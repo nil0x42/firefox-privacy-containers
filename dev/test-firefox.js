@@ -88,6 +88,10 @@ try {
   await command("unzip", ["-q", archive, "-d", stage]);
   await cp(path.join(root, "tests/firefox"), path.join(stage, "tests/firefox"), { recursive: true });
   const testManifest = JSON.parse(await readFile(path.join(stage, "manifest.json")));
+  // Pre-grant the optional permission in this disposable profile only.
+  assert.ok(testManifest.optional_permissions.includes("browsingData"));
+  testManifest.optional_permissions = testManifest.optional_permissions.filter((name) => name !== "browsingData");
+  testManifest.permissions.push("browsingData");
   testManifest.background.scripts.push("tests/firefox/start.js");
   await writeFile(path.join(stage, "manifest.json"), JSON.stringify(testManifest));
   await writeFile(path.join(stage, "tests/firefox/settings.json"), JSON.stringify({
@@ -102,6 +106,10 @@ try {
     "--no-input", "--no-reload", "--verbose", "--args=-headless",
     "--pref=privacy.userContext.enabled=true",
     "--pref=network.proxy.allow_hijacking_localhost=true",
+    // Older Firefox treats proxied localhost as insecure. Only the local
+    // test origin needs a secure context for Cache Storage.
+    "--pref=dom.securecontext.allowlist=localhost",
+    "--pref=dom.caches.testing.enabled=true",
   ], { cwd: root, env: { ...process.env, MOZ_WEBRENDER: "0" } });
   for (const stream of [firefox.stdout, firefox.stderr]) {
     stream.on("data", (chunk) => { output += chunk; });
@@ -112,7 +120,7 @@ try {
   const report = await result;
   for (const name of report.passed || []) console.log(`PASS ${name}`);
   assert.ok(!report.error, report.error);
-  assert.equal(report.passed?.length, 10, "Not all browser scenarios completed");
+  assert.equal(report.passed?.length, 18, "Not all browser scenarios completed");
   console.log(`Firefox ${report.firefox}: all integration scenarios passed`);
 } catch (error) {
   console.error(output);

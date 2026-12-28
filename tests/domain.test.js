@@ -6,7 +6,7 @@ import {
 } from "../domain/containers.js";
 import {
   buildCookieQueryDetails,
-  buildCookieRemovalDetails,
+  buildCookieWriteDetails,
 } from "../domain/cookies.js";
 import {
   OPEN_CURRENT_CONTAINER_TAB_COMMAND,
@@ -38,32 +38,43 @@ test("cookie details preserve the exact storage identity", () => {
     url: "https://example.com/",
     cookieStoreId: "firefox-container-2",
   };
-  assert.deepEqual(buildCookieQueryDetails(tab, true), {
+  assert.deepEqual(buildCookieQueryDetails(tab.cookieStoreId, { url: tab.url }), {
     url: tab.url,
     firstPartyDomain: null,
     storeId: tab.cookieStoreId,
     partitionKey: {},
   });
-  assert.deepEqual(
-    buildCookieRemovalDetails(
-      {
-        domain: ".example.com",
-        path: "/account",
-        name: "session",
-        secure: true,
-        firstPartyDomain: "",
-        partitionKey: { topLevelSite: "https://example.com" },
-      },
-      tab.cookieStoreId,
-    ),
-    {
-      url: "https://example.com/account",
-      name: "session",
-      storeId: tab.cookieStoreId,
-      firstPartyDomain: "",
-      partitionKey: { topLevelSite: "https://example.com" },
-    },
-  );
+  const cookie = {
+    storeId: tab.cookieStoreId,
+    domain: ".example.com",
+    path: "/account",
+    name: "theme",
+    hostOnly: false,
+    secure: true,
+    httpOnly: true,
+    sameSite: "lax",
+    firstPartyDomain: "",
+    partitionKey: { topLevelSite: "https://example.com" },
+  };
+  assert.deepEqual(buildCookieWriteDetails(cookie, true), {
+    url: "https://example.com/",
+    domain: "example.com",
+    name: cookie.name,
+    value: "",
+    path: "/account",
+    secure: true,
+    httpOnly: true,
+    sameSite: "lax",
+    storeId: tab.cookieStoreId,
+    firstPartyDomain: "",
+    partitionKey: cookie.partitionKey,
+    expirationDate: 1,
+  });
+  for (const domain of ["::1", "[::1]"]) {
+    const details = buildCookieWriteDetails({ ...cookie, domain, hostOnly: true });
+    assert.equal(details.url, "https://[::1]/");
+    assert.equal("domain" in details, false);
+  }
 });
 
 test("shortcut semantics are independent from UI code", () => {

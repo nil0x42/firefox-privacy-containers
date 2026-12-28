@@ -1,6 +1,9 @@
 import Shared from "../../utils/shared.js";
 import { getConfigBundle, saveConfigBundle } from "../../options/config-client.js";
-import { removeTabCookies } from "../../popup/cookies.js";
+import { cookieEntry } from "../../domain/cookies.js";
+import { getCookies } from "../../utils/cookies.js";
+import { deleteEntries } from "../../utils/site-data.js";
+import { testSiteData } from "./site-data.js";
 
 const settings = await fetch(browser.runtime.getURL("tests/firefox/settings.json")).then((reply) => reply.json());
 const passed = [];
@@ -41,8 +44,10 @@ async function createTab(url, cookieStoreId = "firefox-default") {
   return tab;
 }
 
-async function page(name, cookieStoreId) {
-  const url = `${settings.target}/page?case=${name}`;
+async function page(name, cookieStoreId, hostname = "localhost") {
+  const target = new URL(settings.target);
+  target.hostname = hostname;
+  const url = `${target.origin}/page?case=${name}`;
   const tab = await createTab(url, cookieStoreId);
   const request = await waitFor(async () => {
     const latest = await browser.tabs.get(tab.id);
@@ -175,11 +180,15 @@ try {
 
   await test("cookie cleanup preserves other containers", async () => {
     const { tab } = await page("clear-cookies", admin.cookieStoreId);
-    const removed = await removeTabCookies(browser, tab);
-    equal(removed.removedCount, 1, "admin cookie removed");
+    const cookies = await getCookies(browser, tab.cookieStoreId, { url: tab.url });
+    const results = await deleteEntries(browser, cookies.map(cookieEntry));
+    equal(results.length, 1, "admin cookie matched");
+    equal(results[0].status, "deleted", "admin cookie removed");
     equal((await page("cleared", admin.cookieStoreId)).request.headers.cookie, undefined, "admin session cleared");
     equal((await page("preserved", user.cookieStoreId)).request.headers.cookie, "session=user", "user session preserved");
   });
+
+  await testSiteData({ test, page, equal, admin, user, createTab, extensionView, waitFor });
 
   await test("options page renders saved settings and navigates sections", async () => {
     const url = browser.runtime.getURL("options/app.html");

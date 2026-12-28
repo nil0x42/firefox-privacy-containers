@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <title>Privacy Containers</title>
     <link rel="stylesheet" href="app.css" />
+    <link rel="stylesheet" href="site-data.css" />
   </head>
   <body>
     <header id="sticky-header" class="sticky-header">
@@ -57,11 +58,74 @@
     </div>
     <main id="app"></main>
 
+    <template id="site-data-template">
+      <section class="site-data" aria-label="Site data">
+        <div class="panel site-filters">
+          <div class="site-filter">
+            <div class="field-label">Containers</div>
+            <div id="site-stores"></div>
+          </div>
+          <div class="site-filter">
+            <div class="field-label">
+              Domains
+              <label class="site-check"><input id="site-subdomains" type="checkbox" checked />Include subdomains</label>
+            </div>
+            <div id="site-domains"></div>
+          </div>
+          <div class="site-filter">
+            <label class="field-label" for="site-search">Search</label>
+            <input id="site-search" type="search" placeholder="Names or domains…" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="site-filter-actions">
+            <div id="site-types" role="group" aria-label="Data types"></div>
+            <button type="button" class="subtle-button" id="site-reset">Reset filters</button>
+          </div>
+        </div>
+        <div class="site-coverage">
+          <span>Storage keys are shown for open pages. Cache Storage requires a secure page. Select domains to clear saved storage and IndexedDB.</span>
+          <details id="site-unavailable" hidden></details>
+        </div>
+        <div id="site-feedback" role="status" aria-live="polite" hidden></div>
+        <div class="site-layout">
+          <section class="panel site-results" aria-label="Results">
+            <div class="site-toolbar">
+              <strong id="site-count" role="status" aria-live="polite"></strong>
+              <button type="button" class="subtle-button" id="site-deselect" hidden>Deselect all</button>
+              <button type="button" class="danger" id="site-delete" hidden>Delete selected</button>
+              <button type="button" id="site-clear" disabled>Clear sites…</button>
+            </div>
+            <div class="site-scroll">
+              <table aria-label="Site data entries">
+                <thead>
+                  <tr>
+                    <th scope="col"><input id="site-all" type="checkbox" aria-label="Select all filtered entries" /></th>
+                    <th scope="col"><button data-sort="host">Domain</button></th>
+                    <th scope="col"><button data-sort="storeId">Container</button></th>
+                    <th scope="col"><button data-sort="type">Type</button></th>
+                    <th scope="col"><button data-sort="name">Name</button></th>
+                    <th scope="col">Scope</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+              <div id="site-empty" class="empty-state" hidden></div>
+            </div>
+            <div id="site-pages" hidden>
+              <button type="button" class="subtle-button" id="site-prev">Previous</button>
+              <span></span>
+              <button type="button" class="subtle-button" id="site-next">Next</button>
+            </div>
+          </section>
+          <dialog id="site-editor" aria-labelledby="entry-heading"></dialog>
+        </div>
+      </section>
+    </template>
+
     <input id="config-import-input" type="file" accept="application/json,.json" hidden />
-    <dialog id="config-transfer-dialog" class="config-transfer-dialog">
-      <h2 id="config-transfer-dialog-title"></h2>
-      <div id="config-transfer-dialog-copy" class="config-transfer-dialog-copy"></div>
-      <div id="config-transfer-dialog-actions" class="config-transfer-dialog-actions"></div>
+    <dialog id="decision-dialog" aria-labelledby="decision-title">
+      <h2 id="decision-title"></h2>
+      <div id="decision-copy"></div>
+      <div id="decision-actions"></div>
     </dialog>
 
     <script type="module" src="app.js"></script>

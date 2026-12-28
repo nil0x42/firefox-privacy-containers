@@ -1,5 +1,68 @@
 let inputMeasureContext = null;
 
+export function element(tag, className = "", text = "") {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+export function actionButton(label, handler, className = "") {
+  const button = element("button", className, label);
+  button.type = "button";
+  button.onclick = handler;
+  return button;
+}
+
+export function checkboxLabel(label, input) {
+  const wrapper = element("label", "site-check");
+  wrapper.append(input, label);
+  return wrapper;
+}
+
+export function requestDecision({ title, messages, actions }) {
+  const dialog = document.getElementById("decision-dialog");
+  if (!dialog || dialog.open) return Promise.resolve("cancel");
+
+  const copy = document.getElementById("decision-copy");
+  const actionRow = document.getElementById("decision-actions");
+  document.getElementById("decision-title").textContent = title;
+  copy.replaceChildren(...messages.map((message) =>
+    typeof message === "string" ? element("p", "", message) : message,
+  ));
+
+  return new Promise((resolve) => {
+    function finish(value) {
+      dialog.close();
+      dialog.oncancel = null;
+      copy.onchange = null;
+      copy.replaceChildren();
+      actionRow.replaceChildren();
+      resolve(value);
+    }
+
+    actionRow.replaceChildren(...actions.map((action) => {
+      const button = element("button", action.className || "subtle-button", action.label);
+      button.type = "button";
+      // Firefox permission requests must run directly within the click handler.
+      button.onclick = () => finish(action.run ? action.run() : action.value);
+      return button;
+    }));
+    function updateActions() {
+      actions.forEach(({ enabled }, index) => {
+        if (enabled) actionRow.children[index].disabled = !enabled();
+      });
+    }
+    copy.onchange = updateActions;
+    updateActions();
+    dialog.oncancel = (event) => {
+      event.preventDefault();
+      finish("cancel");
+    };
+    dialog.showModal();
+  });
+}
+
 export function createHelp(text) {
   const help = document.createElement("button");
   help.type = "button";

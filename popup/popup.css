@@ -229,16 +229,13 @@ button {
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.97);
   color: var(--text);
-}
-
-.action-trigger,
-.highlight {
   padding: 0.34rem 0.62rem;
   text-align: left;
   cursor: pointer;
 }
 
 .action-trigger {
+  color: #1b6e61;
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
@@ -276,12 +273,8 @@ button {
   border-color: var(--line-strong);
 }
 
-.action-trigger-unlock {
-  color: #1b6e61;
-}
-
-.action-trigger-clear {
-  color: #8c5210;
+.site-data-link {
+  margin-left: 0.45rem;
 }
 
 .highlight {

@@ -19,6 +19,7 @@ test("initializes the options page from Firefox-owned state", async () => {
     url: "moz-extension://test/options/app.html#containers?focus=firefox-container-1",
   });
   const documentValue = dom.window.document;
+  const scannedStores = [];
   const storageValues = {
     optionsUi: { activeTab: "containers" },
   };
@@ -82,6 +83,13 @@ test("initializes the options page from Firefox-owned state", async () => {
   globalThis.HTMLTextAreaElement = dom.window.HTMLTextAreaElement;
   globalThis.Node = dom.window.Node;
   globalThis.browser = {
+    tabs: { query: async () => [] },
+    cookies: {
+      async getAll({ storeId }) {
+        scannedStores.push(storeId);
+        return [];
+      },
+    },
     commands: {
       async getAll() {
         return [];
@@ -148,7 +156,7 @@ test("initializes the options page from Firefox-owned state", async () => {
   try {
     await main();
 
-    assert.strictEqual(documentValue.querySelectorAll(".tab-button").length, 3);
+    assert.strictEqual(documentValue.querySelectorAll(".tab-button").length, 4);
     assert.strictEqual(
       documentValue.querySelectorAll(".container-card").length,
       2,
@@ -172,6 +180,17 @@ test("initializes the options page from Firefox-owned state", async () => {
 
     const getTabButton = (title) => [...documentValue.querySelectorAll(".tab-button")]
       .find((button) => button.textContent.includes(title));
+    assert.deepEqual(scannedStores, []);
+    await getTabButton("Site Data").onclick();
+    assert.deepEqual(scannedStores, ["firefox-default", "firefox-container-1"]);
+    assert.deepEqual(storageValues.optionsUi, { activeTab: "containers" });
+    assert.equal(documentValue.querySelector("#site-empty").hidden, false);
+    assert.equal(documentValue.querySelector(".header-primary-action-label").textContent, "New entry");
+    const tools = documentValue.querySelector("#config-transfer-actions");
+    assert.equal(tools.children.length, 1);
+    assert.equal(tools.firstChild.title, "Refresh site data");
+    await tools.firstChild.onclick();
+    assert.equal(scannedStores.length, 4);
     getTabButton("Proxies").click();
     await new Promise((resolve) => {
       globalThis.setTimeout(resolve, 30);
@@ -185,6 +204,8 @@ test("initializes the options page from Firefox-owned state", async () => {
     const proxyContainerLink = documentValue.querySelector(
       ".proxy-card .host-rule-tag-link",
     );
+    assert.equal(tools.children.length, 2);
+    assert.equal(documentValue.querySelector(".site-data"), null);
     assert.ok(proxyContainerLink, documentValue.querySelector(".proxy-card").textContent);
     assert.strictEqual(
       proxyContainerLink.href,

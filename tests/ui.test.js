@@ -184,7 +184,7 @@ test("wires compact configuration transfer controls without duplicating UI pages
 
   assert.ok(html.includes('id="config-transfer-actions"'));
   assert.ok(html.includes('id="config-import-input"'));
-  assert.ok(html.includes('id="config-transfer-dialog"'));
+  assert.ok(html.includes('id="decision-dialog"'));
   assert.ok(html.indexOf('src="config-transfer.js"') < html.indexOf('src="app.js"'));
 });
 
@@ -691,6 +691,7 @@ test("builds tab summaries from visible containers and activable entries", () =>
         draftCount: 1,
         activeLabel: "1 active",
       },
+      { id: "site-data", title: "Site Data", activeLabel: "Cookies & storage" },
     ]);
   } finally {
   }
@@ -813,6 +814,10 @@ test("maps the active tab to the header create action label", () => {
     assert.deepStrictEqual(getHeaderPrimaryActionDescriptor("host-rules"), {
       tabId: "host-rules",
       label: "Create new host rule",
+    });
+    assert.deepStrictEqual(getHeaderPrimaryActionDescriptor("site-data"), {
+      tabId: "site-data",
+      label: "New entry",
     });
   } finally {
   }
@@ -1310,32 +1315,6 @@ test("validates actionable and reopenable active tabs", () => {
       valid: true,
       reason: "",
     },
-  );
-});
-
-test("builds cookie removal urls for domains and IPv6 hosts", () => {
-  assert.strictEqual(
-    Shared.buildCookieRemovalUrl({
-      secure: true,
-      domain: ".example.com",
-      path: "/login",
-    }),
-    "https://example.com/login",
-  );
-  assert.strictEqual(
-    Shared.buildCookieRemovalUrl({
-      secure: false,
-      domain: "2001:db8::1",
-      path: "",
-    }),
-    "http://[2001:db8::1]/",
-  );
-  assert.strictEqual(
-    Shared.buildCookieRemovalUrl({
-      secure: true,
-      domain: "[::1]",
-    }),
-    "https://[::1]/",
   );
 });
 

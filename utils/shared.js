@@ -10,11 +10,6 @@ import {
   normalizeContainerName,
 } from "../domain/containers.js";
 import {
-  buildCookieQueryDetails,
-  buildCookieRemovalDetails,
-  buildCookieRemovalUrl,
-} from "../domain/cookies.js";
-import {
   GO_ONE_TAB_LEFT_COMMAND,
   GO_ONE_TAB_RIGHT_COMMAND,
   MOVE_TAB_LEFT_COMMAND,
@@ -1855,8 +1850,6 @@ import {
     compileShortcutRuntime,
     createProxyId,
     detectPossibleHostRuleOverlapIds,
-    buildCookieQueryDetails,
-    buildCookieRemovalDetails,
     buildRequestContext,
     ensureRequestTarget,
     getAssignedProxy,
@@ -1951,7 +1944,6 @@ import {
     validateHostRule,
     validateProxy,
     canReopenTabUrl,
-    buildCookieRemovalUrl,
     getReopenableTabValidation,
   };
 

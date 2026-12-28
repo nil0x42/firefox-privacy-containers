@@ -18,7 +18,7 @@ test("renders and runs popup actions for the active web tab", async () => {
     url: "moz-extension://test/popup/popup.html",
   });
   const documentValue = dom.window.document;
-  let cookieEntries = [{ name: "one" }, { name: "two" }];
+  const cookieEntries = [{ name: "one" }, { name: "two" }];
   const createdTabs = [];
   const executedScripts = [];
   const bundle = Shared.createConfigBundle({
@@ -84,10 +84,6 @@ test("renders and runs popup actions for the active web tab", async () => {
     cookies: {
       async getAll() {
         return cookieEntries;
-      },
-      async remove() {
-        cookieEntries = cookieEntries.slice(1);
-        return {};
       },
     },
     scripting: {
@@ -170,7 +166,7 @@ test("renders and runs popup actions for the active web tab", async () => {
     const actionButtons = [
       ...documentValue.querySelectorAll(".action-trigger"),
     ];
-    assert.strictEqual(actionButtons.length, 7);
+    assert.strictEqual(actionButtons.length, 3);
     assert.strictEqual(actionButtons.every((button) => !button.disabled), true);
 
     actionButtons[0].click();
@@ -187,11 +183,27 @@ test("renders and runs popup actions for the active web tab", async () => {
     );
     assert.strictEqual(actionButtons.every((button) => !button.disabled), true);
 
-    actionButtons[5].click();
-    await new Promise((resolve) => {
-      setImmediate(resolve);
+    const link = documentValue.querySelector(".site-data-link");
+    assert.equal(link.textContent, "Manage site data");
+    link.click();
+    assert.deepEqual(createdTabs.at(-1), {
+      active: true,
+      url: "moz-extension://test/options/app.html#site-data?focus=17",
     });
-    assert.match(documentValue.getElementById("tab-context").textContent, /Cookies0/);
+    link.onauxclick(new dom.window.MouseEvent("auxclick", { button: 1 }));
+    assert.deepEqual(createdTabs.at(-1), { active: false, url: link.href });
+    for (const button of actionButtons.slice(1)) {
+      button.click();
+      await new Promise((resolve) => { setImmediate(resolve); });
+    }
+    assert.deepEqual(executedScripts.map(({ func }) => func.name),
+      ["allowPasteOnPage", "allowSelectOnPage", "enableInputsOnPage"]);
+
+    const [active] = await globalThis.browser.tabs.query();
+    globalThis.browser.tabs.query = async () => [{ ...active, incognito: true }];
+    await main();
+    assert.equal(documentValue.querySelector(".site-data-link"), null);
+    assert.equal(documentValue.querySelectorAll(".action-trigger").length, 3);
   } finally {
     dom.window.close();
     delete globalThis.browser;

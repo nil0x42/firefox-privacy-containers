@@ -31,6 +31,7 @@
   "host_permissions": [
     "<all_urls>"
   ],
+  "optional_permissions": ["browsingData"],
   "action": {
     "default_icon": {
       "48": "res/icon-48.png",

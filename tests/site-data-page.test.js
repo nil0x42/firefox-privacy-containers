@@ -1,0 +1,373 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { actionButton, element } from "../options/dom.js";
+import { createSiteData } from "../options/site-data.js";
+import { cookie, DEFAULT, siteBrowser, WORK } from "./site-data-browser.js";
+
+const html = readFileSync(new URL("../options/app.html", import.meta.url), "utf8");
+const settle = () => new Promise((resolve) => { setImmediate(resolve); });
+
+function mount(t) {
+  const fixture = siteBrowser(t, html);
+  const { window } = fixture;
+  const { document } = window;
+  const q = (selector) => document.querySelector(selector);
+  const all = (selector) => [...document.querySelectorAll(selector)];
+  const click = (selector) => q(selector).click();
+  const field = (label) => q('#site-editor [aria-label="' + label + '"]');
+  const locks = [];
+  Object.assign(window.HTMLDialogElement.prototype, {
+    show() { this.open = true; },
+    showModal() { this.open = true; this.modal = true; },
+    close() { this.open = false; },
+  });
+  const media = {
+    matches: false,
+    addEventListener(_name, listener) { this.listener = listener; },
+    removeEventListener() { this.listener = null; },
+  };
+  window.matchMedia = () => media;
+  q(".header-action-cluster").append(element("button", "header-primary-action"));
+  const manager = createSiteData(q("main"), {
+    renderTag({ name, className, onRemove }) {
+      const tag = element("span", className, name);
+      if (onRemove) tag.append(actionButton("×", onRemove));
+      return tag;
+    },
+    withContainerStateLock(task) {
+      locks.push("write");
+      return task();
+    },
+  });
+  function input(control, value) {
+    control.value = value;
+    control.dispatchEvent(new window.Event("input", { bubbles: true }));
+    control.dispatchEvent(new window.Event("change", { bubbles: true }));
+  }
+  function key(control, value) {
+    control.dispatchEvent(new window.KeyboardEvent("keydown", { key: value, cancelable: true }));
+  }
+  function add(where, value) {
+    const control = q(where + " input");
+    control.focus();
+    input(control, value);
+    key(control, "Enter");
+    control.blur();
+  }
+  return { ...fixture, manager, q, all, click, field, input, key, add, media, locks };
+}
+
+test("filters support keyboard navigation, pasted hosts, tag removal and reset", async (t) => {
+  const { jar, window, manager, q, input, key, add, click, all } = mount(t);
+  jar.push(cookie({ domain: "api.example.test" }), cookie({ name: "<title>", storeId: WORK }),
+    cookie({ domain: "second.test" }), cookie({ domain: "notexample.test" }));
+  window.localStorage.setItem("choice", "value");
+  await manager.refresh();
+  assert.equal(q("#site-clear").disabled, true);
+  assert.equal(all("tbody tr").length, 5);
+  add("#site-domains", "example.test");
+  assert.equal(q("#site-domains .picker-token-tag").textContent, "example.test×");
+  assert.equal(q(".picker-shell.is-open"), null);
+  assert.equal(all("tbody tr").length, 3);
+  click("#site-subdomains");
+  assert.equal(all("tbody tr").length, 2);
+  add("#site-stores", "work");
+  assert.equal(q(".site-name").textContent, "<title>");
+  assert.equal(q("tbody title"), null);
+  const stores = q("#site-stores input");
+  stores.focus();
+  key(stores, "ArrowDown");
+  key(stores, "ArrowUp");
+  key(stores, "Escape");
+  assert.equal(stores.getAttribute("aria-expanded"), "false");
+  key(stores, "Backspace");
+  assert.equal(all("tbody tr").length, 2);
+  click("#site-domains .picker-token-tag button");
+  const domains = q("#site-domains input");
+  const paste = (text) => domains.onpaste({ preventDefault() {}, clipboardData: { getData: () => text } });
+  paste("https://example.test\nother.test");
+  assert.equal(q("#site-domains .picker-token-tag"), null);
+  paste("example.test, second.test\nexample.test");
+  assert.equal(all("#site-domains .picker-token-tag").length, 2);
+  domains.blur();
+  assert.equal(all("tbody tr").length, 3);
+  click('[data-type="local"]');
+  assert.equal(q(".site-name").textContent, "choice");
+  assert.equal(q('[data-type="cookie"] span').textContent, "2");
+  click('[data-type="cookie"]');
+  assert.equal(all("tbody tr").length, 3);
+  input(q("#site-search"), "titLE");
+  assert.equal(all("tbody tr").length, 1);
+  assert.equal(q("#site-clear").disabled, true);
+  click("#site-reset");
+  assert.equal(q("#site-search").value, "");
+  assert.equal(q("#site-subdomains").checked, true);
+  assert.equal(all("tbody tr").length, 5);
+  assert.equal(q("#site-pages").hidden, true);
+  assert.ok(manager.dispose());
+  assert.equal(q(".site-data"), null);
+});
+
+test("global and shift selection span pages, survive sorting and drop hidden rows", async (t) => {
+  const { jar, manager, q, all, click, window, input } = mount(t);
+  for (let i = 1; i <= 105; i++) jar.push(cookie({ name: "key" + i }));
+  await manager.refresh();
+  assert.equal(q("#site-pages").hidden, false);
+  assert.equal(all("tbody tr").length, 100);
+  all("tbody input")[98].click();
+  click("#site-next");
+  all("tbody input")[1].dispatchEvent(new window.MouseEvent("click", { shiftKey: true, bubbles: true }));
+  assert.match(q("#site-count").textContent, /4 selected of 105/);
+  assert.ok(q("#site-all").indeterminate);
+  click("#site-prev");
+  click('[data-sort="name"]');
+  click('[data-sort="name"]');
+  assert.equal(q("[aria-sort]").getAttribute("aria-sort"), "descending");
+  assert.equal(q(".site-name").textContent, "key105");
+  assert.equal(all(".is-selected").length, 4);
+  click("#site-all");
+  assert.match(q("#site-count").textContent, /105 selected/);
+  assert.ok(q("#site-clear").hidden);
+  input(q("#site-search"), "key10");
+  assert.match(q("#site-count").textContent, /7 selected of 7/);
+  input(q("#site-search"), "");
+  assert.match(q("#site-count").textContent, /7 selected of 105/);
+  click("#site-deselect");
+  assert.ok(q("#site-delete").hidden);
+  click("#site-all");
+  click("#site-all");
+  assert.equal(all(".is-selected").length, 0);
+});
+
+test("the popup target restricts the initial read, even after a failure", async (t) => {
+  const { api, manager, q, jar, tabs, calls, click, all } = mount(t);
+  const queries = [];
+  const getAll = api.cookies.getAll;
+  api.cookies.getAll = (query) => {
+    queries.push(query);
+    return getAll(query);
+  };
+  jar.push(cookie(), cookie({ storeId: WORK }), cookie({ domain: "other.test" }));
+  tabs.push({ cookieStoreId: WORK, url: tabs[0].url, id: 9 });
+  await manager.refresh("99");
+  assert.equal(calls.length, 0);
+  assert.match(q("#site-empty").textContent, /unavailable/);
+  assert.equal(q("#site-search").disabled, true);
+  await manager.refresh();
+  assert.equal(calls.length, 0);
+  await manager.refresh("8");
+  assert.deepEqual(queries, [{ storeId: DEFAULT, domain: "example.test", firstPartyDomain: null, partitionKey: {} }]);
+  assert.deepEqual(calls.map((item) => item.tabId), [8]);
+  assert.match(q("#site-stores").textContent, /Default/);
+  assert.match(q("#site-domains").textContent, /example.test/);
+  assert.equal(all("tbody tr").length, 1);
+  click("#site-reset");
+  await settle();
+  assert.equal(all("tbody tr").length, 3);
+  assert.deepEqual(calls.map((item) => item.tabId), [8, 8, 9]);
+});
+
+test("individual editing masks values, preserves cookie identity and prevents stale saves", async (t) => {
+  const { manager, q, window, jar, click, input, field, media, locks } = mount(t);
+  jar.push(cookie({ domain: ".example.test", hostOnly: false, value: "private", path: "/app" }));
+  await manager.refresh();
+  click(".site-name");
+  assert.doesNotMatch(q("#site-editor").textContent, /private/);
+  click("#site-editor .subtle-button");
+  await settle();
+  assert.equal(q(".entry-value").textContent, "private");
+  click("#site-editor .subtle-button");
+  assert.doesNotMatch(q("#site-editor").textContent, /private/);
+  media.matches = true;
+  media.listener();
+  assert.ok(q("#site-editor").modal);
+  click("#site-editor .primary");
+  await settle();
+  assert.equal(field("Name"), null);
+  assert.equal(field("Domain"), null);
+  assert.equal(field("Path"), null);
+  input(field("Value"), "updated");
+  input(field("SameSite"), "strict");
+  window.confirm = () => false;
+  assert.equal(manager.dispose(), false);
+  click("#site-subdomains");
+  assert.equal(q("#site-subdomains").checked, true);
+  assert.equal(window.dispatchEvent(new window.Event("beforeunload", { cancelable: true })), false);
+  click("#site-editor [type=submit]");
+  await settle();
+  assert.equal(q("#site-editor").open, false);
+  assert.equal(jar[0].value, "updated");
+  assert.equal(jar[0].sameSite, "strict");
+  assert.equal(jar[0].domain, ".example.test");
+  assert.equal(jar[0].path, "/app");
+  assert.deepEqual(locks, ["write"]);
+  click(".site-name");
+  click("#site-editor .primary");
+  await settle();
+  jar[0].value = "changed";
+  click("#site-editor [type=submit]");
+  await settle();
+  assert.match(q("#site-editor .inline-error").textContent, /changed/);
+  assert.equal(jar[0].value, "changed");
+  q("#site-editor").dispatchEvent(new window.Event("cancel"));
+  assert.equal(q("#site-editor").open, false);
+});
+
+test("unavailable pages follow the active scope and data types", async (t) => {
+  const { manager, q, tabs, add, click } = mount(t);
+  tabs.push({ cookieStoreId: WORK, url: "https://example.test/", discarded: true, id: 9 });
+  await manager.refresh();
+  assert.match(q("#site-unavailable").textContent, /Work .* Tab 9 .* Unloaded tab/);
+  click('[data-type="cookie"]');
+  assert.ok(q("#site-unavailable").hidden);
+  click('[data-type="session"]');
+  assert.equal(q("#site-unavailable").hidden, false);
+  add("#site-stores", "Default");
+  assert.ok(q("#site-unavailable").hidden);
+});
+
+test("new entries require an explicit destination and keep storage values intact", async (t) => {
+  const { manager, q, field, jar, input, add, window, click, all } = mount(t);
+  await manager.refresh();
+  manager.create();
+  assert.equal(field("Container").value, "");
+  input(field("Container"), WORK);
+  input(field("Domain"), "example.test");
+  input(field("Name"), "locale");
+  input(field("Value"), "en");
+  click("#site-editor [type=submit]");
+  await settle();
+  assert.equal(jar[0].storeId, WORK);
+  assert.equal(jar[0].name, "locale");
+  assert.equal(jar[0].value, "en");
+  add("#site-stores", "Default");
+  add("#site-domains", "example.test");
+  manager.create();
+  assert.equal(field("Container").value, DEFAULT);
+  assert.equal(field("Domain").value, "example.test");
+  all(".entry-flags input")[2].click();
+  assert.ok(field("Expires (local time)").required);
+  input(field("Type"), "local");
+  assert.equal(q("#site-editor fieldset").disabled, true);
+  assert.equal(field("Origin").selectedOptions[0].textContent, "https://example.test");
+  input(field("Name"), "color");
+  input(field("Value"), "blue");
+  click("#site-editor [type=submit]");
+  await settle();
+  assert.equal(window.localStorage.getItem("color"), "blue");
+  click(".site-name");
+  click("#site-editor .primary");
+  await settle();
+  input(field("Value"), "red");
+  click("#site-editor [type=submit]");
+  await settle();
+  assert.equal(window.localStorage.getItem("color"), "red");
+  click('[data-type="session"]');
+  manager.create();
+  assert.equal(field("Type").value, "session");
+  assert.match(field("Origin").selectedOptions[0].textContent, /Tab 8/);
+  input(field("Name"), "a");
+  click("#site-editor [type=submit]");
+  await settle();
+  assert.equal(window.sessionStorage.getItem("a"), "");
+});
+
+test("selected deletion waits for confirmation, skips changes and reports partial results", async (t) => {
+  const { manager, q, jar, window, caches, click, locks, removals } = mount(t);
+  window.localStorage.setItem("color", "blue");
+  caches.add("styles");
+  jar.push(cookie({ hostOnly: false, domain: ".example.test" }));
+  await manager.refresh();
+  click("#site-all");
+  click("#site-delete");
+  await settle();
+  assert.match(q("#decision-title").textContent, /3 entries/);
+  assert.match(q("#decision-copy").textContent, /shared with subdomains/);
+  click("#decision-actions button");
+  await settle();
+  assert.deepEqual(locks, []);
+  click("#site-delete");
+  await settle();
+  window.localStorage.setItem("color", "red");
+  click("#decision-actions .danger");
+  await settle();
+  assert.equal(caches.size, 0);
+  assert.equal(jar.length, 0);
+  assert.equal(window.localStorage.getItem("color"), "red");
+  assert.match(q("#site-feedback").textContent, /2 deleted .* 1 changed or missing/);
+  assert.equal(q("#site-all").checked, false);
+  assert.deepEqual(removals, []);
+  click(".site-name");
+  click("#site-editor .danger");
+  await settle();
+  assert.match(q("#decision-title").textContent, /this entry/);
+  click("#decision-actions .danger");
+  await settle();
+  assert.equal(window.localStorage.length, 0);
+});
+
+test("creation never suggests another site when a domain has no accessible page", async (t) => {
+  const { manager, q, field, add, click, tabs } = mount(t);
+  tabs[0].title = "Catalog";
+  await manager.refresh();
+  add("#site-stores", "Default");
+  add("#site-domains", "closed.test");
+  click('[data-type="session"]');
+  manager.create();
+  assert.equal(field("Origin").value, "");
+  assert.equal(field("Origin").options.length, 1);
+  assert.match(field("Origin").textContent, /No matching/);
+  assert.equal(q("#site-editor form").checkValidity(), false);
+  click("#site-editor .status-close-button");
+  click("#site-domains .picker-token-tag button");
+  manager.create();
+  assert.match(field("Origin").selectedOptions[0].textContent, /Tab 8 · Catalog/);
+});
+
+test("whole-site cleanup asks for optional access only on confirmation and never falls back", async (t) => {
+  const { manager, q, all, jar, add, click, api, removals, locks } = mount(t);
+  let requests = 0;
+  let granted = false;
+  api.permissions.request = async (request) => {
+    requests++;
+    assert.deepEqual(request, { permissions: ["browsingData"] });
+    return granted;
+  };
+  jar.push(cookie({ storeId: WORK, domain: "sub.example.test" }), cookie());
+  await manager.refresh();
+  add("#site-stores", "work");
+  add("#site-domains", "example.test, closed.test");
+  click("#site-clear");
+  assert.match(q("#decision-copy").textContent, /Work · closed.test, example.test, sub.example.test/);
+  assert.doesNotMatch(q("#decision-copy").textContent, /Default/);
+  assert.equal(q('[value="indexedDB"]').checked, false);
+  assert.equal(requests, 0);
+  click("#decision-actions .danger");
+  assert.equal(requests, 1);
+  await settle();
+  assert.equal(jar.length, 2);
+  assert.deepEqual(locks, []);
+  assert.match(q("#site-feedback").textContent, /declined/);
+  click('[data-type="cookie"]');
+  click("#site-clear");
+  assert.deepEqual(all(".site-clear-types :checked").map((node) => node.value), ["cookie"]);
+  click("#decision-actions .danger");
+  await settle();
+  assert.equal(requests, 1);
+  assert.equal(jar.length, 1);
+  assert.equal(jar[0].storeId, DEFAULT);
+  click('[data-type="cookie"]');
+  click('[data-type="session"]');
+  click("#site-clear");
+  assert.ok(q("#decision-actions .danger").disabled);
+  click('[value="indexedDB"]');
+  granted = true;
+  click("#decision-actions .danger");
+  await settle();
+  assert.equal(requests, 2);
+  assert.deepEqual(removals, [{
+    options: { cookieStoreId: WORK, hostnames: ["closed.test", "example.test"] },
+    types: { indexedDB: true },
+  }]);
+});

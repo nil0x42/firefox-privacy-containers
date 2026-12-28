@@ -1,0 +1,171 @@
+import { DATA_TYPES, entryScope, selectRange, tabLabel } from "../domain/site-data.js";
+import { actionButton, createCheckbox, element } from "./dom.js";
+import { containerLabel } from "./picker.js";
+
+const PAGE_SIZE = 100;
+const sorter = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+
+export function createSiteTable(root, { renderTag, open, onDelete }) {
+  const count = root.querySelector("#site-count");
+  const clear = root.querySelector("#site-clear");
+  const deselect = root.querySelector("#site-deselect");
+  const remove = root.querySelector("#site-delete");
+  const all = root.querySelector("#site-all");
+  const headers = root.querySelectorAll("[data-sort]");
+  const body = root.querySelector("tbody");
+  const empty = root.querySelector("#site-empty");
+  const pages = root.querySelector("#site-pages");
+  const prev = root.querySelector("#site-prev");
+  const next = root.querySelector("#site-next");
+  const selection = new Set();
+  let anchor = null;
+  let page = 0;
+  let entries = [];
+  let choices;
+  let order = "host";
+  let direction = 1;
+  let summary = "";
+  let active = null;
+
+  function syncSelection() {
+    const n = selection.size;
+    all.checked = n > 0 && n === entries.length;
+    all.indeterminate = n > 0 && n !== entries.length;
+    all.disabled = !entries.length;
+    all.title = `Select all ${entries.length} filtered entries`;
+    deselect.hidden = remove.hidden = !n;
+    clear.hidden = n > 0;
+    count.textContent = n ? `${n} selected of ${entries.length}` : summary;
+    Array.from(body.rows).forEach((row, i) => {
+      const checked = selection.has(entries[page * PAGE_SIZE + i]);
+      row.querySelector("input").checked = checked;
+      row.classList.toggle("is-selected", checked);
+    });
+  }
+
+  function resetSelection() {
+    selection.clear();
+    anchor = null;
+    syncSelection();
+  }
+
+  all.onchange = () => {
+    anchor = null;
+    if (all.checked) {
+      entries.forEach((entry) => selection.add(entry));
+      syncSelection();
+    } else resetSelection();
+  };
+  deselect.onclick = resetSelection;
+  remove.onclick = () => onDelete([...selection]);
+
+  function clearActive() {
+    body.querySelector(".is-active")?.classList.remove("is-active");
+    active = null;
+  }
+
+  function createRow(entry) {
+    const row = element("tr");
+    if (active === entry) row.classList.add("is-active");
+    const { name, host, type, storeId } = entry;
+    const container = choices.get(storeId);
+    const scope = entryScope(entry);
+    const accessibleName = [name || "(empty)", host, containerLabel(container), DATA_TYPES[type], scope].join(", ");
+    const checkbox = createCheckbox(false);
+    checkbox.setAttribute("aria-label", `Select ${accessibleName}`);
+    checkbox.onclick = (event) => {
+      selectRange(entries, selection, event.shiftKey ? anchor : null, entry, checkbox.checked);
+      anchor = entry;
+      syncSelection();
+    };
+    const check = element("td");
+    check.append(checkbox);
+    const identity = element("td");
+    identity.title = containerLabel(container);
+    identity.append(renderTag(container));
+    const badge = element("td");
+    badge.append(element("span", `site-type is-${type}`, DATA_TYPES[type]));
+    const key = element("td");
+    const nameButton = actionButton(name || "(empty)", null, "site-name");
+    nameButton.title = name || "(empty)";
+    nameButton.setAttribute("aria-label", `Inspect ${accessibleName}`);
+    key.append(nameButton);
+    const context = element("td", "site-scope", type === "session" && entry.page.title
+      ? tabLabel(entry.page) : scope);
+    context.title = scope;
+    const domain = element("td", "site-host", host);
+    domain.title = host;
+    row.append(check, domain, identity, badge, key, context);
+    row.onclick = (event) => {
+      if (check.contains(event.target)) {
+        if (event.target !== checkbox) checkbox.click();
+      } else if (open(entry)) {
+        clearActive();
+        active = entry;
+        row.classList.add("is-active");
+      }
+    };
+    return row;
+  }
+
+  function renderPage() {
+    const start = page * PAGE_SIZE;
+    body.replaceChildren(...entries.slice(start, start + PAGE_SIZE).map(createRow));
+    root.querySelector(".site-scroll").scrollTop = 0;
+    empty.hidden = entries.length > 0;
+    pages.hidden = entries.length <= PAGE_SIZE;
+    pages.querySelector("span").textContent = `${start + 1}–${Math.min(start + PAGE_SIZE, entries.length)} of ${entries.length}`;
+    prev.disabled = page === 0;
+    next.disabled = start + PAGE_SIZE >= entries.length;
+    syncSelection();
+  }
+
+  function sort() {
+    page = 0;
+    for (const header of headers) {
+      if (header.dataset.sort === order) {
+        header.parentElement.setAttribute("aria-sort", direction === 1 ? "ascending" : "descending");
+      } else header.parentElement.removeAttribute("aria-sort");
+    }
+    function sortKey(entry) {
+      if (order === "storeId") return choices.get(entry.storeId).name;
+      if (order === "type") return DATA_TYPES[entry.type];
+      return entry[order];
+    }
+    entries.sort((a, b) => direction * (
+      sorter.compare(sortKey(a), sortKey(b)) || sorter.compare(a.host, b.host) ||
+      sorter.compare(a.storeId, b.storeId) || sorter.compare(a.name, b.name) ||
+      sorter.compare(entryScope(a), entryScope(b))
+    ));
+    renderPage();
+  }
+
+  for (const header of headers) {
+    header.onclick = () => {
+      direction = order === header.dataset.sort ? -direction : 1;
+      order = header.dataset.sort;
+      sort();
+    };
+  }
+  prev.onclick = () => { page--; renderPage(); };
+  next.onclick = () => { page++; renderPage(); };
+
+  function update(filtered, containers, message) {
+    choices = containers;
+    entries = filtered;
+    const hosts = new Set(entries.map((entry) => entry.host)).size;
+    const stores = new Set(entries.map((entry) => entry.storeId)).size;
+    summary = `${entries.length} ${entries.length === 1 ? "entry" : "entries"} · ${hosts} domain${hosts === 1 ? "" : "s"} · ${stores} container${stores === 1 ? "" : "s"}`;
+    if (selection.size) {
+      const visible = new Set(entries);
+      for (const entry of selection) {
+        if (!visible.has(entry)) selection.delete(entry);
+      }
+    }
+    anchor = null;
+    empty.textContent = message || "No matching entries. Try changing the filters.";
+    sort();
+  }
+
+  return { update, clearActive, resetSelection };
+}

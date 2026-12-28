@@ -14,15 +14,19 @@ import {
   createOptionsState,
 } from "./state.js";
 import {
+  actionButton,
   createCheckbox,
   createField,
   createHelp,
   createInput,
   createPanel,
+  requestDecision,
   createSelect,
   createTextarea,
   syncAutoWidthTextInput,
 } from "./dom.js";
+import { createTokenPicker, getContainerChoices } from "./picker.js";
+import { createSiteData } from "./site-data.js";
 import { setSvgIcon as setIcon } from "../ui/icons.js";
 
 const ICON_SVG_BY_NAME = {
@@ -87,11 +91,8 @@ const CONFIG_RELOAD_CONFIRMATION =
   "Reload the latest configuration and discard local unsaved changes on this page?";
 const FIREFOX_EXTERNAL_LINK_CONTAINER_PREF =
   "browser.link.force_default_user_context_id_for_external_opens";
-const TAB_DEFINITIONS = Object.freeze([
-  { id: "containers", title: "Containers" },
-  { id: "proxies", title: "Proxies" },
-  { id: "host-rules", title: "Host Rules" },
-]);
+const REFRESH_ICON_SVG =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v6h-6M20 11a8 8 0 1 0-2 6"/></svg>';
 const CARD_COLLECTIONS = Object.freeze({
   containers: Object.freeze({
     selector: ".container-card[data-cookie-store-id]",
@@ -113,6 +114,7 @@ const CARD_COLLECTION_BY_TAB_ID = Object.freeze({
 });
 
 const state = createOptionsState();
+let siteData = null;
 
 let containerIdentityPopoverFrame = 0;
 let navigationHighlightTimer = 0;
@@ -248,13 +250,13 @@ function buildTabSummaries(config, containers) {
     },
   };
 
-  return TAB_DEFINITIONS.map((tab) => ({
-    id: tab.id,
-    title: tab.title,
-    activeCount: countsByTabId[tab.id].activeCount,
-    draftCount: countsByTabId[tab.id].draftCount,
-    activeLabel: formatActiveCountLabel(countsByTabId[tab.id].activeCount),
-  }));
+  return OptionsUi.TAB_DEFINITIONS.map((tab) => {
+    const counts = countsByTabId[tab.id];
+    return {
+      ...tab, ...counts,
+      activeLabel: counts ? formatActiveCountLabel(counts.activeCount) : "Cookies & storage",
+    };
+  });
 }
 
 function getTabSummaries() {
@@ -298,7 +300,8 @@ function getStickyHeaderElement() {
 function syncStickyHeaderMetrics() {
   stickyHeaderMeasureFrame = 0;
   const header = getStickyHeaderElement();
-  const headerRect = header ? header.getBoundingClientRect() : null;
+  const headerRect = header && window.getComputedStyle(header).position !== "static"
+    ? header.getBoundingClientRect() : null;
   const headerOffset = headerRect
     ? Math.ceil(
         headerRect.height +
@@ -415,7 +418,7 @@ function showNavigationHighlight(target) {
 }
 
 async function revealOptionsTarget(target) {
-  if (!target || !target.targetId) {
+  if (!target?.targetId || target.tabId === "site-data") {
     pendingNavigationHighlight = null;
     clearNavigationHighlight();
     return true;
@@ -443,14 +446,21 @@ async function revealOptionsTarget(target) {
 }
 
 async function navigateToOptionsTarget(target, updateLocation = false) {
+  if (siteData) {
+    if (target.tabId === "site-data" && !target.targetId) return;
+    if (!siteData.dispose()) {
+      setOptionsLocation("site-data", "", "replaceState");
+      return;
+    }
+    siteData = null;
+  }
   closeContainerIdentityPopover();
   state.activeTab = target.tabId;
   if (updateLocation) {
     setOptionsLocation(target.tabId, target.targetId);
   }
   await OptionsUi.saveOptionsUi(browser, state);
-  renderShell();
-  await renderActiveTabContent();
+  await render(target);
   await revealOptionsTarget(target);
 }
 
@@ -587,13 +597,7 @@ const {
 });
 
 function createButton(label, handler, className) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.textContent = label;
-  if (className) {
-    button.className = className;
-  }
-  button.onclick = async () => {
+  return actionButton(label, async () => {
     clearStatus();
 
     try {
@@ -601,8 +605,7 @@ function createButton(label, handler, className) {
     } catch (error) {
       setStatus(error.message, true);
     }
-  };
-  return button;
+  }, className);
 }
 
 function createIconButton(title, svgMarkup, handler, className) {
@@ -623,52 +626,6 @@ function createIconButton(title, svgMarkup, handler, className) {
     }
   };
   return button;
-}
-
-function requestTransferDecision({ title, messages, actions }) {
-  const dialog = document.getElementById("config-transfer-dialog");
-  const titleElement = document.getElementById("config-transfer-dialog-title");
-  const copy = document.getElementById("config-transfer-dialog-copy");
-  const actionRow = document.getElementById("config-transfer-dialog-actions");
-  if (!dialog || !titleElement || !copy || !actionRow) {
-    return Promise.resolve("cancel");
-  }
-
-  titleElement.textContent = title;
-  copy.replaceChildren(
-    ...(messages || []).map((message) => {
-      const paragraph = document.createElement("p");
-      paragraph.textContent = message;
-      return paragraph;
-    }),
-  );
-  actionRow.textContent = "";
-
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = (value) => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      dialog.close();
-      resolve(value);
-    };
-
-    actions.forEach((action) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = action.label;
-      button.className = action.className || "subtle-button";
-      button.onclick = () => finish(action.value);
-      actionRow.appendChild(button);
-    });
-    dialog.oncancel = (event) => {
-      event.preventDefault();
-      finish("cancel");
-    };
-    dialog.showModal();
-  });
 }
 
 function createCardHeaderMain(className) {
@@ -1622,10 +1579,10 @@ function createContainerReferenceTag({
     badge.className = "host-rule-tag-icon host-rule-tag-glyph";
     badge.style.color =
       cookieStoreId === Shared.FIREFOX_DEFAULT_CONTAINER
-        ? "var(--accent-strong)"
+        ? "var(--brand-strong)"
         : color
           ? getColorCode(color)
-          : "var(--muted)";
+          : "var(--text-muted)";
     setIconGlyph(badge, icon, iconUrl);
     content.appendChild(badge);
   }
@@ -2548,7 +2505,7 @@ async function refreshState(options) {
   state.commands = commands;
   state.colorChoices = identityChoices.colors;
   state.iconChoices = identityChoices.icons;
-  state.activeTab = uiState.activeTab;
+  if (!siteData) state.activeTab = uiState.activeTab;
 }
 
 async function refreshCommands() {
@@ -2939,7 +2896,7 @@ async function chooseMismatchImport(match) {
   const difference = match.differences.length
     ? `Differences: ${match.differences.join(", ")}.`
     : "The imported containers do not match Firefox.";
-  return requestTransferDecision({
+  return requestDecision({
     title: "Imported containers differ from Firefox",
     messages: [
       difference,
@@ -2967,7 +2924,7 @@ async function chooseShortcutImportMode(imported) {
   if (!incompatible.length) {
     return "import";
   }
-  const decision = await requestTransferDecision({
+  const decision = await requestDecision({
     title: "Shortcuts are not compatible",
     messages: [
       "Some shortcuts from this file are not compatible with this operating system. You can import the configuration without changing local shortcuts.",
@@ -3176,7 +3133,7 @@ async function recoverImportTransaction(transaction, { interactive = true } = {}
   if (action === "abandon") {
     await clearImportTransaction();
     if (interactive) {
-      await requestTransferDecision({
+      await requestDecision({
         title: "Import cleanup stopped",
         messages: [
           "The configuration changed after the import. Remaining previous containers were kept so no newer data or mappings are deleted.",
@@ -3187,7 +3144,7 @@ async function recoverImportTransaction(transaction, { interactive = true } = {}
     return { action, complete: true, failed: [] };
   }
   if (interactive) {
-    await requestTransferDecision({
+    await requestDecision({
       title: "Import recovery needs attention",
       messages: [
         "Firefox changed while an import was interrupted. No containers were deleted because the safe recovery action is unclear.",
@@ -3207,7 +3164,7 @@ async function retryIncompleteCleanup(transaction, initialResult = null) {
     const names = result.failed
       .map((container) => container.name || container.cookieStoreId)
       .join(", ");
-    const decision = await requestTransferDecision({
+    const decision = await requestDecision({
       title: "Container cleanup is incomplete",
       messages: [
         `The configuration was imported, but Firefox could not remove: ${names}. The remaining cleanup can be retried safely.`,
@@ -3443,7 +3400,7 @@ async function exportConfigurationUnlocked() {
   );
   const hasCredentials = ConfigTransfer.hasProxyCredentials(documentValue.config);
   if (hasCredentials) {
-    const decision = await requestTransferDecision({
+    const decision = await requestDecision({
       title: "Export configuration?",
       messages: [
         "The JSON file contains proxy credentials in plain text. Store it securely.",
@@ -3922,6 +3879,8 @@ async function updateCommandShortcut(commandName, shortcut, message) {
 
 function getHeaderPrimaryActionDescriptor(activeTab = state.activeTab) {
   switch (activeTab) {
+    case "site-data":
+      return { tabId: activeTab, label: "New entry" };
     case "proxies":
       return {
         tabId: "proxies",
@@ -3943,6 +3902,9 @@ function getHeaderPrimaryActionDescriptor(activeTab = state.activeTab) {
 
 async function runHeaderPrimaryAction(activeTab) {
   switch (activeTab) {
+    case "site-data":
+      siteData?.create();
+      return;
     case "proxies":
       await createProxyAndFocus();
       return;
@@ -3955,10 +3917,19 @@ async function runHeaderPrimaryAction(activeTab) {
   }
 }
 
-function renderConfigTransferActions() {
+function renderHeaderTools() {
   const actions = document.getElementById("config-transfer-actions");
   const importInput = document.getElementById("config-import-input");
   if (!actions || !importInput) {
+    return;
+  }
+
+  if (state.activeTab === "site-data") {
+    actions.replaceChildren(createIconButton(
+      "Refresh site data", REFRESH_ICON_SVG, () => siteData?.refresh(),
+      "icon-button config-transfer-button",
+    ));
+    siteData?.syncBusy();
     return;
   }
 
@@ -4027,6 +3998,7 @@ function renderTabNav() {
     button.type = "button";
     button.className =
       state.activeTab === item.id ? "tab-button active" : "tab-button";
+    if (state.activeTab === item.id) button.setAttribute("aria-current", "page");
     button.setAttribute(
       "aria-label",
       item.draftCount
@@ -4067,7 +4039,7 @@ function renderTabNav() {
   });
 
   renderHeaderPrimaryAction();
-  renderConfigTransferActions();
+  renderHeaderTools();
   scheduleStickyHeaderMetrics();
 }
 
@@ -4730,7 +4702,7 @@ function createContainerCard(
       icon === slotEntry.icon ? slotEntry.iconUrl : "",
     );
     identityToken.style.color = isDefault
-      ? "var(--accent-strong)"
+      ? "var(--brand-strong)"
       : getColorCode(selectedColor);
     identityPopoverController?.syncSelection(selectedIcon, selectedColor);
     headersBlock?.sync();
@@ -4922,21 +4894,10 @@ function renderContainersTab(root, containerIntegrity) {
 }
 
 function createProxyDependencyNote(proxyId, containerIntegrity) {
-  const ambiguousContainerIds = new Set(containerIntegrity.ambiguousContainerIds);
-  const dependents = Container.getContainerSlots(state.containers)
-    .filter(
-      (slotEntry) =>
-        Shared.getAssignedProxyId(state.config, slotEntry.cookieStoreId) === proxyId,
-    )
-    .map((slotEntry) => ({
-      cookieStoreId: slotEntry.cookieStoreId,
-      name: slotEntry.name,
-      color: slotEntry.color,
-      icon: slotEntry.icon,
-      iconUrl: slotEntry.iconUrl,
-      ambiguous: ambiguousContainerIds.has(slotEntry.cookieStoreId),
-      technicalLabel: Shared.getContainerTechnicalLabel(slotEntry.cookieStoreId),
-    }));
+  const choices = getContainerChoices(state.containers, containerIntegrity.ambiguousContainerIds);
+  const dependents = [...choices.values()].filter((entry) =>
+    Shared.getAssignedProxyId(state.config, entry.cookieStoreId) === proxyId,
+  );
 
   if (!dependents.length) {
     return {
@@ -5060,13 +5021,7 @@ function createProxyCard(proxy, index, totalProxies, containerIntegrity) {
     dependencyNote.containers.forEach((container) => {
       usageTags.appendChild(
         createContainerReferenceTag({
-          name: container.name,
-          cookieStoreId: container.cookieStoreId,
-          color: container.color,
-          icon: container.icon,
-          iconUrl: container.iconUrl,
-          ambiguous: container.ambiguous,
-          technicalLabel: container.technicalLabel,
+          ...container,
           className: "card-top-info-tag",
           href: getOptionsTargetUrl("containers", container.cookieStoreId),
         }),
@@ -5379,29 +5334,12 @@ function renderProxiesTab(root, containerIntegrity) {
   }
 }
 
-function getHostRuleContainerChoices(containerIntegrity) {
-  const ambiguousContainerIds = new Set(containerIntegrity.ambiguousContainerIds);
-  return Container.getContainerSlots(state.containers).map((slotEntry) => ({
-    cookieStoreId: slotEntry.cookieStoreId,
-    name: slotEntry.name,
-    color: slotEntry.color,
-    icon: slotEntry.icon,
-    iconUrl: slotEntry.iconUrl,
-    isDefault: slotEntry.isDefault,
-    ambiguous: ambiguousContainerIds.has(slotEntry.cookieStoreId),
-    technicalLabel: Shared.getContainerTechnicalLabel(slotEntry.cookieStoreId),
-  }));
-}
-
 function createHostRuleCard(
   rule,
   index,
   totalRules,
   overlapIds,
-  missingRefsByRuleId,
-  ambiguousContainerIds,
   containerChoices,
-  containerChoiceById,
 ) {
   const card = document.createElement("article");
   card.className = "editor-card host-rule-card";
@@ -5537,28 +5475,25 @@ function createHostRuleCard(
   const exceptionsSection = document.createElement("div");
   exceptionsSection.className = "host-rule-exceptions";
 
-  const exceptionPicker = document.createElement("div");
-  exceptionPicker.className = "picker-shell";
-
-  const exceptionControl = document.createElement("div");
-  exceptionControl.className = "picker-token-control";
-
-  const exceptionFilterInput = createInput("", "Add container exceptions...");
-  exceptionFilterInput.className = "picker-search-input picker-token-input";
-  exceptionFilterInput.autocomplete = "off";
-  exceptionFilterInput.spellcheck = false;
-  exceptionFilterInput.setAttribute("aria-label", "Add container exceptions");
-
-  const exceptionMenu = document.createElement("div");
-  exceptionMenu.className = "picker-popover";
-  const exceptionOptionList = document.createElement("div");
-  exceptionOptionList.className = "picker-option-list";
-
-  exceptionControl.appendChild(exceptionFilterInput);
-  exceptionPicker.appendChild(exceptionControl);
-  exceptionMenu.appendChild(exceptionOptionList);
-  exceptionPicker.appendChild(exceptionMenu);
-  exceptionsSection.appendChild(exceptionPicker);
+  let draft = Shared.clone(rule);
+  const picker = createTokenPicker({
+    choices: containerChoices,
+    selected: draft.exceptions,
+    label: "Add container exceptions",
+    placeholder: "Add container exceptions…",
+    renderTag: (entry) => createContainerReferenceTag({
+      ...entry,
+      href: entry.missing ? "" : getOptionsTargetUrl("containers", entry.cookieStoreId),
+    }),
+    onChange: (ids) => {
+      const previous = draft.exceptions;
+      draft.exceptions = Shared.normalizeHostRuleExceptions(ids);
+      if (applyDraft(0, "Host Rule saved.")) return true;
+      draft.exceptions = previous;
+      return false;
+    },
+  });
+  exceptionsSection.appendChild(picker.root);
 
   controlsColumn.appendChild(
     createField(
@@ -5581,140 +5516,6 @@ function createHostRuleCard(
 
   card.appendChild(body);
 
-  let draft = Shared.clone(rule);
-  let selectedExceptionId = "";
-  let exceptionMenuOpen = false;
-
-  function handleExceptionPickerPointerDown(event) {
-    if (!exceptionPicker.contains(event.target)) {
-      setExceptionMenuOpen(false);
-    }
-  }
-
-  function focusExceptionInput() {
-    if (enabledToggle.checked) {
-      exceptionFilterInput.focus();
-    }
-  }
-
-  function getCurrentMissingExceptionIds() {
-    return draft.exceptions.filter(
-      (cookieStoreId) => !containerChoiceById.has(cookieStoreId),
-    );
-  }
-
-  function getAvailableExceptionChoices() {
-    const filterNeedle = exceptionFilterInput.value.trim().toLowerCase();
-    return containerChoices
-      .filter((entry) => !draft.exceptions.includes(entry.cookieStoreId))
-      .filter((entry) => {
-        if (!filterNeedle) {
-          return true;
-        }
-
-        return (
-          entry.name.toLowerCase().includes(filterNeedle) ||
-          (entry.ambiguous &&
-            entry.technicalLabel.toLowerCase().includes(filterNeedle))
-        );
-      });
-  }
-
-  function getSelectedExceptionIndex(availableChoices) {
-    return availableChoices.findIndex(
-      (entry) => entry.cookieStoreId === selectedExceptionId,
-    );
-  }
-
-  function ensureSelectedException(availableChoices) {
-    if (!availableChoices.length) {
-      selectedExceptionId = "";
-      return;
-    }
-
-    if (getSelectedExceptionIndex(availableChoices) === -1) {
-      selectedExceptionId = availableChoices[0].cookieStoreId;
-    }
-  }
-
-  function moveSelectedException(step) {
-    const availableChoices = getAvailableExceptionChoices();
-    if (!availableChoices.length) {
-      selectedExceptionId = "";
-      renderExceptionMenu();
-      return;
-    }
-
-    const currentIndex = getSelectedExceptionIndex(availableChoices);
-    const baseIndex = currentIndex === -1 ? 0 : currentIndex;
-    const nextIndex =
-      (baseIndex + step + availableChoices.length) % availableChoices.length;
-    selectedExceptionId = availableChoices[nextIndex].cookieStoreId;
-    renderExceptionMenu();
-  }
-
-  function addSelectedException() {
-    if (!selectedExceptionId) {
-      return false;
-    }
-
-    draft.exceptions = Shared.normalizeHostRuleExceptions([
-      ...draft.exceptions,
-      selectedExceptionId,
-    ]);
-
-    if (!applyDraft(0, "Host Rule saved.")) {
-      return false;
-    }
-
-    selectedExceptionId = "";
-    exceptionFilterInput.value = "";
-    setExceptionMenuOpen(true);
-    renderExceptionControl();
-    renderExceptionMenu();
-    syncCardState();
-    focusExceptionInput();
-    return true;
-  }
-
-  function removeException(cookieStoreId) {
-    draft.exceptions = draft.exceptions.filter((entry) => entry !== cookieStoreId);
-    if (!applyDraft(0, "Host Rule saved.")) {
-      return false;
-    }
-
-    setExceptionMenuOpen(true);
-    renderExceptionControl();
-    renderExceptionMenu();
-    syncCardState();
-    focusExceptionInput();
-    return true;
-  }
-
-  function syncExceptionPlaceholder() {
-    exceptionFilterInput.placeholder = draft.exceptions.length
-      ? "Add more..."
-      : "Add container exceptions...";
-  }
-
-  function setExceptionMenuOpen(isOpen) {
-    exceptionMenuOpen = Boolean(isOpen);
-    exceptionPicker.classList.toggle("is-open", exceptionMenuOpen);
-    if (exceptionMenuOpen) {
-      window.addEventListener(
-        "pointerdown",
-        handleExceptionPickerPointerDown,
-        true,
-      );
-    } else {
-      window.removeEventListener(
-        "pointerdown",
-        handleExceptionPickerPointerDown,
-        true,
-      );
-    }
-  }
-
   function updateModeButtons() {
     const isBlacklist = draft.mode === "blacklist";
     blacklistButton.className = isBlacklist
@@ -5734,7 +5535,7 @@ function createHostRuleCard(
   }
 
   function syncCardState() {
-    const missingExceptionIds = getCurrentMissingExceptionIds();
+    const hasMissing = draft.exceptions.some((id) => !containerChoices.has(id));
     const isDisabled = !enabledToggle.checked;
     const ruleStatus = Shared.getHostRuleStatus({
       ...draft,
@@ -5744,7 +5545,7 @@ function createHostRuleCard(
     card.classList.toggle("is-blacklist", draft.mode === "blacklist");
     card.classList.toggle("is-whitelist", draft.mode === "whitelist");
     card.classList.toggle("is-disabled", isDisabled);
-    card.classList.toggle("has-missing-exceptions", missingExceptionIds.length > 0);
+    card.classList.toggle("has-missing-exceptions", hasMissing);
     enabledText.textContent = isDisabled ? "Disabled" : "Enabled";
     enabledText.classList.toggle("is-disabled", isDisabled);
     enabledToggleLabel.classList.toggle("is-disabled", isDisabled);
@@ -5767,98 +5568,7 @@ function createHostRuleCard(
         control.disabled = isDisabled;
       });
     updateModeButtons();
-    exceptionFilterInput.disabled = isDisabled;
-    if (isDisabled) {
-      setExceptionMenuOpen(false);
-    }
-  }
-
-  function renderExceptionControl() {
-    const missingExceptionIds = new Set(getCurrentMissingExceptionIds());
-
-    exceptionControl.textContent = "";
-    draft.exceptions.forEach((cookieStoreId) => {
-      const container = containerChoiceById.get(cookieStoreId) || null;
-      const tag = createContainerReferenceTag({
-        name: container ? container.name : "Missing container",
-        cookieStoreId,
-        color: container && container.color,
-        icon: container && container.icon,
-        iconUrl: container && container.iconUrl,
-        technicalLabel:
-          (container && container.technicalLabel) ||
-          Shared.getContainerTechnicalLabel(cookieStoreId),
-        ambiguous: Boolean(container && container.ambiguous),
-        missing: missingExceptionIds.has(cookieStoreId),
-        removable: true,
-        removeLabel: `Remove ${container ? container.name : cookieStoreId}`,
-        onRemove: () => {
-          removeException(cookieStoreId);
-        },
-        className: "picker-token-tag",
-        href: container
-          ? getOptionsTargetUrl("containers", cookieStoreId)
-          : "",
-      });
-      exceptionControl.appendChild(tag);
-    });
-
-    syncExceptionPlaceholder();
-    exceptionControl.appendChild(exceptionFilterInput);
-  }
-
-  function renderExceptionMenu() {
-    const availableChoices = getAvailableExceptionChoices();
-    ensureSelectedException(availableChoices);
-
-    exceptionOptionList.textContent = "";
-    if (availableChoices.length) {
-      availableChoices.forEach((entry) => {
-        const option = document.createElement("button");
-        option.type = "button";
-        option.className =
-          entry.cookieStoreId === selectedExceptionId
-            ? "picker-option is-selected"
-            : "picker-option";
-        option.setAttribute("aria-pressed", entry.cookieStoreId === selectedExceptionId);
-
-        const optionName = document.createElement("span");
-        optionName.className = "picker-option-primary";
-        optionName.textContent = entry.name;
-        option.appendChild(optionName);
-
-        const optionMeta = document.createElement("span");
-        optionMeta.className = "picker-option-secondary";
-        optionMeta.textContent = entry.ambiguous
-          ? `ID: ${entry.technicalLabel}`
-          : entry.isDefault
-            ? "Default container"
-            : "Firefox container";
-        if (entry.technicalLabel) {
-          option.title = `Firefox container ID: ${entry.technicalLabel}`;
-        }
-        option.appendChild(optionMeta);
-
-        option.onmousedown = (event) => {
-          event.preventDefault();
-        };
-        option.onclick = () => {
-          selectedExceptionId = entry.cookieStoreId;
-          addSelectedException();
-        };
-
-        exceptionOptionList.appendChild(option);
-      });
-    } else {
-      const empty = document.createElement("div");
-      empty.className = "picker-empty";
-      empty.textContent = exceptionFilterInput.value.trim()
-        ? "No matching containers"
-        : "No more containers";
-      exceptionOptionList.appendChild(empty);
-    }
-
-    syncCardState();
+    if (isDisabled) picker.close();
   }
 
   function showValidationError(messages) {
@@ -5935,7 +5645,6 @@ function createHostRuleCard(
     }
 
     syncCardState();
-    renderExceptionMenu();
   };
 
   whitelistButton.onclick = () => {
@@ -5945,95 +5654,15 @@ function createHostRuleCard(
     }
 
     syncCardState();
-    renderExceptionMenu();
   };
 
-  exceptionFilterInput.oninput = () => {
-    selectedExceptionId = "";
-    setExceptionMenuOpen(true);
-    renderExceptionMenu();
-  };
-
-  exceptionFilterInput.onfocus = () => {
-    if (!enabledToggle.checked) {
-      return;
-    }
-
-    setExceptionMenuOpen(true);
-    renderExceptionMenu();
-  };
-
-  exceptionPicker.onfocusout = () => {
-    window.setTimeout(() => {
-      if (!exceptionPicker.contains(document.activeElement)) {
-        setExceptionMenuOpen(false);
-      }
-    }, 0);
-  };
-
-  exceptionFilterInput.onkeydown = (event) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      setExceptionMenuOpen(false);
-      return;
-    }
-
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      setExceptionMenuOpen(true);
-      moveSelectedException(1);
-      return;
-    }
-
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setExceptionMenuOpen(true);
-      moveSelectedException(-1);
-      return;
-    }
-
-    if (
-      event.key === "Backspace" &&
-      !exceptionFilterInput.value &&
-      draft.exceptions.length
-    ) {
-      event.preventDefault();
-      removeException(draft.exceptions[draft.exceptions.length - 1]);
-      return;
-    }
-
-    if (event.key !== "Enter" || !selectedExceptionId) {
-      return;
-    }
-
-    event.preventDefault();
-    addSelectedException();
-  };
-
-  exceptionControl.onclick = (event) => {
-    if (
-      event.target instanceof HTMLButtonElement ||
-      (event.target && event.target.closest && event.target.closest("a"))
-    ) {
-      return;
-    }
-
-    setExceptionMenuOpen(true);
-    focusExceptionInput();
-  };
-
-  renderExceptionControl();
-  renderExceptionMenu();
   updateModeButtons();
   syncCardState();
   return card;
 }
 
 function renderHostRulesTab(root, containerIntegrity) {
-  const containerChoices = getHostRuleContainerChoices(containerIntegrity);
-  const containerChoiceById = new Map(
-    containerChoices.map((entry) => [entry.cookieStoreId, entry]),
-  );
+  const containerChoices = getContainerChoices(state.containers, containerIntegrity.ambiguousContainerIds);
 
   root.appendChild(createFirefoxExternalLinkWarning());
 
@@ -6086,11 +5715,6 @@ function renderHostRulesTab(root, containerIntegrity) {
     const overlapIds = Shared.detectPossibleHostRuleOverlapIds(
       state.config.hostRules,
     );
-    const missingRefsByRuleId = new Map(
-      missingRefs.map((entry) => [entry.ruleId, entry]),
-    );
-    const ambiguousContainerIds = new Set(containerIntegrity.ambiguousContainerIds);
-
     state.config.hostRules.forEach((rule, index) => {
       root.appendChild(
         createHostRuleCard(
@@ -6098,19 +5722,16 @@ function renderHostRulesTab(root, containerIntegrity) {
           index,
           state.config.hostRules.length,
           overlapIds,
-          missingRefsByRuleId,
-          ambiguousContainerIds,
           containerChoices,
-          containerChoiceById,
         ),
       );
     });
   }
 }
 
-async function render() {
+async function render(target) {
   renderShell();
-  await renderActiveTabContent();
+  await renderActiveTabContent(target);
 }
 
 function renderShell() {
@@ -6118,12 +5739,24 @@ function renderShell() {
   syncStatusShell();
 }
 
-async function renderActiveTabContent() {
+async function renderActiveTabContent(target) {
   const layout = ensureTabLayoutRoot();
   if (!layout) {
     return;
   }
   layout.dataset.activeTab = state.activeTab;
+  if (state.activeTab === "site-data") {
+    // Config updates can re-render the shell. Keep the open editor intact.
+    if (!siteData) {
+      layout.replaceChildren();
+      siteData = createSiteData(layout, { renderTag: createContainerReferenceTag, withContainerStateLock });
+      syncStickyHeaderMetrics();
+      const sourceTab = target?.tabId === "site-data" ? target.targetId : "";
+      if (sourceTab) setOptionsLocation("site-data", "", "replaceState");
+      await siteData.refresh(sourceTab);
+    }
+    return;
+  }
   layout.textContent = "";
   const containerIntegrity = Shared.getContainerIntegrityReport(
     state.config,
@@ -6294,7 +5927,7 @@ async function main() {
     state.activeTab = initialTarget.tabId;
     await OptionsUi.saveOptionsUi(browser, state);
   }
-  await render();
+  await render(initialTarget);
   await revealOptionsTarget(initialTarget);
   if (recoveryMessage) {
     setStatus(recoveryMessage, /pending|needs attention/.test(recoveryMessage));

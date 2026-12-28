@@ -3,6 +3,10 @@ import { normalizeText } from "./values.js";
 
 const REQUEST_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"]);
 
+export function formatHostname(host) {
+  return host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+}
+
 export function normalizeHostRule(value) {
   let text = normalizeText(value).toLowerCase();
   if (!text) {
