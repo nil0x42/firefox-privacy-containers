@@ -21,23 +21,6 @@ export function getContainerTechnicalLabel(cookieStoreId) {
     : normalized.replace(/^firefox-/, "");
 }
 
-export function createContainerLookup(containers) {
-  const byId = {};
-  for (const container of Array.isArray(containers) ? containers : []) {
-    const cookieStoreId = normalizeText(container?.cookieStoreId);
-    if (cookieStoreId) {
-      byId[cookieStoreId] = {
-        cookieStoreId,
-        name: normalizeContainerName(container?.name) || cookieStoreId,
-        icon: normalizeText(container?.icon),
-        iconUrl: normalizeText(container?.iconUrl),
-        color: normalizeText(container?.color),
-      };
-    }
-  }
-  return byId;
-}
-
 export function getContainerSlots(containers) {
   return [
     {

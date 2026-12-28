@@ -1,4 +1,4 @@
-import { FIREFOX_DEFAULT_CONTAINER, createContainerLookup } from "./containers.js";
+import { getContainerSlots } from "./containers.js";
 import { createId } from "./ids.js";
 import { normalizeText } from "./values.js";
 
@@ -115,278 +115,56 @@ export function parseHeaderLines(text, existingHeaders, prefix) {
   };
 }
 
-function dedupeCompiledHeaders(headers) {
-  const input = Array.isArray(headers) ? headers : [];
-  const deduped = [];
-  const seenNames = new Set();
-
-  for (let index = input.length - 1; index >= 0; index -= 1) {
-    const header = input[index];
-    if (!header || typeof header.name !== "string") {
-      continue;
-    }
-
-    const normalizedName = header.name.toLowerCase();
-    if (seenNames.has(normalizedName)) {
-      continue;
-    }
-
-    seenNames.add(normalizedName);
-    deduped.push({ ...header });
-  }
-
-  deduped.reverse();
-  return deduped;
-}
-
 export function compileHeaderPlan(globalHeaders, scopedHeaders, pwnFoxValue) {
-  const headers = [];
-
+  // A later override wins, including its position and spelling.
+  const byName = new Map();
   if (pwnFoxValue) {
-    headers.push({
-      name: "X-PwnFox-Color",
-      value: pwnFoxValue,
-    });
+    byName.set("x-pwnfox-color", { name: "X-PwnFox-Color", value: pwnFoxValue });
   }
-
-  headers.push(...globalHeaders, ...scopedHeaders);
-
-  const dedupedHeaders = dedupeCompiledHeaders(headers);
-  if (!dedupedHeaders.length) {
-    return null;
+  for (const header of [...globalHeaders, ...scopedHeaders]) {
+    const key = header.name.toLowerCase();
+    byName.delete(key);
+    byName.set(key, header);
   }
+  if (!byName.size) return null;
 
-  const compiledHeaders = dedupedHeaders.map((header) => ({
-    ...header,
-    normalizedName: header.name.toLowerCase(),
-  }));
-  const headerNameSet = new Set();
-  const headerByNormalizedName = new Map();
-
-  compiledHeaders.forEach((header) => {
-    headerNameSet.add(header.normalizedName);
-    headerByNormalizedName.set(header.normalizedName, header);
-  });
-
-  const headerCount = compiledHeaders.length;
-  return {
-    headers: dedupedHeaders,
-    compiledHeaders,
-    headerCount,
-    headerNameSet,
-    headerByNormalizedName,
-    singleHeader: headerCount === 1 ? compiledHeaders[0] : null,
-    smallCompiledHeaders: headerCount <= 3 ? compiledHeaders : null,
-  };
+  const headers = [];
+  const indexByName = new Map();
+  for (const [key, header] of byName) {
+    indexByName.set(key, headers.length);
+    headers.push({ ...header });
+  }
+  return { headers, indexByName };
 }
 
-function normalizeRequestHeaderName(header) {
-  return header && typeof header.name === "string"
-    ? header.name.toLowerCase()
-    : "";
-}
+export function mergeRequestHeaders(requestHeaders, plan) {
+  const base = Array.isArray(requestHeaders) ? requestHeaders : [];
+  if (!plan) return base.slice();
 
-function copyCompiledHeader(header) {
-  return {
-    name: header.name,
-    value: header.value,
-  };
-}
-
-function copyCompiledHeaders(headers) {
-  return (Array.isArray(headers) ? headers : []).map(copyCompiledHeader);
-}
-
-function mergeRequestHeadersWithSingleCompiledHeader(baseHeaders, compiledHeader) {
-  let lastRelevantIndex = -1;
-
-  for (let index = 0; index < baseHeaders.length; index += 1) {
-    if (
-      normalizeRequestHeaderName(baseHeaders[index]) ===
-      compiledHeader.normalizedName
-    ) {
-      lastRelevantIndex = index;
-    }
-  }
-
-  if (lastRelevantIndex === -1) {
-    return baseHeaders.slice().concat(copyCompiledHeader(compiledHeader));
-  }
-
+  // Replace only the last occurrence, preserving unrelated headers in order.
+  const { headers, indexByName } = plan;
+  const applied = new Array(headers.length);
   const merged = [];
-  for (let index = 0; index < baseHeaders.length; index += 1) {
-    const header = baseHeaders[index];
-    if (
-      normalizeRequestHeaderName(header) !== compiledHeader.normalizedName
-    ) {
+  for (let i = base.length - 1; i >= 0; i--) {
+    const header = base[i];
+    const key = typeof header?.name === "string" ? header.name.toLowerCase() : "";
+    const index = indexByName.get(key);
+    if (index === undefined) {
       merged.push(header);
-      continue;
+    } else if (!applied[index]) {
+      applied[index] = true;
+      const { name, value } = headers[index];
+      merged.push({ ...header, name, value });
     }
-
-    if (index !== lastRelevantIndex) {
-      continue;
-    }
-
-    merged.push({
-      ...header,
-      name: compiledHeader.name,
-      value: compiledHeader.value,
-    });
   }
-
+  merged.reverse();
+  for (let i = 0; i < headers.length; i++) {
+    if (!applied[i]) {
+      const { name, value } = headers[i];
+      merged.push({ name, value });
+    }
+  }
   return merged;
-}
-
-function getSmallCompiledHeaderIndex(compiledHeaders, normalizedName) {
-  if (!normalizedName) {
-    return -1;
-  }
-
-  for (let index = 0; index < compiledHeaders.length; index += 1) {
-    if (compiledHeaders[index].normalizedName === normalizedName) {
-      return index;
-    }
-  }
-
-  return -1;
-}
-
-function mergeRequestHeadersWithSmallCompiledHeaders(baseHeaders, compiledHeaders) {
-  const lastRelevantIndices = new Array(compiledHeaders.length).fill(-1);
-  let hasAnyRelevantHeaders = false;
-
-  for (let index = 0; index < baseHeaders.length; index += 1) {
-    const compiledHeaderIndex = getSmallCompiledHeaderIndex(
-      compiledHeaders,
-      normalizeRequestHeaderName(baseHeaders[index]),
-    );
-
-    if (compiledHeaderIndex === -1) {
-      continue;
-    }
-
-    lastRelevantIndices[compiledHeaderIndex] = index;
-    hasAnyRelevantHeaders = true;
-  }
-
-  if (!hasAnyRelevantHeaders) {
-    return baseHeaders.slice().concat(copyCompiledHeaders(compiledHeaders));
-  }
-
-  const merged = [];
-  for (let index = 0; index < baseHeaders.length; index += 1) {
-    const header = baseHeaders[index];
-    const compiledHeaderIndex = getSmallCompiledHeaderIndex(
-      compiledHeaders,
-      normalizeRequestHeaderName(header),
-    );
-
-    if (compiledHeaderIndex === -1) {
-      merged.push(header);
-      continue;
-    }
-
-    if (lastRelevantIndices[compiledHeaderIndex] !== index) {
-      continue;
-    }
-
-    const overrideHeader = compiledHeaders[compiledHeaderIndex];
-    merged.push({
-      ...header,
-      name: overrideHeader.name,
-      value: overrideHeader.value,
-    });
-  }
-
-  for (let index = 0; index < compiledHeaders.length; index += 1) {
-    if (lastRelevantIndices[index] !== -1) {
-      continue;
-    }
-
-    merged.push(copyCompiledHeader(compiledHeaders[index]));
-  }
-
-  return merged;
-}
-
-export function mergeRequestHeadersWithCompiledPlan(requestHeaders, compiledPlan) {
-  if (!compiledPlan || !compiledPlan.headers.length) {
-    return Array.isArray(requestHeaders) ? requestHeaders.slice() : [];
-  }
-
-  const baseHeaders = Array.isArray(requestHeaders) ? requestHeaders : [];
-  if (!baseHeaders.length) {
-    return copyCompiledHeaders(compiledPlan.compiledHeaders || compiledPlan.headers);
-  }
-
-  if (compiledPlan.singleHeader) {
-    return mergeRequestHeadersWithSingleCompiledHeader(
-      baseHeaders,
-      compiledPlan.singleHeader,
-    );
-  }
-
-  if (compiledPlan.smallCompiledHeaders) {
-    return mergeRequestHeadersWithSmallCompiledHeaders(
-      baseHeaders,
-      compiledPlan.smallCompiledHeaders,
-    );
-  }
-
-  const lastRelevantIndexByName = new Map();
-  for (let index = 0; index < baseHeaders.length; index += 1) {
-    const header = baseHeaders[index];
-    const normalizedName = normalizeRequestHeaderName(header);
-    if (normalizedName && compiledPlan.headerNameSet.has(normalizedName)) {
-      lastRelevantIndexByName.set(normalizedName, index);
-    }
-  }
-
-  if (!lastRelevantIndexByName.size) {
-    return baseHeaders
-      .slice()
-      .concat(copyCompiledHeaders(compiledPlan.compiledHeaders || compiledPlan.headers));
-  }
-
-  const merged = [];
-  for (let index = 0; index < baseHeaders.length; index += 1) {
-    const header = baseHeaders[index];
-    const normalizedName = normalizeRequestHeaderName(header);
-
-    if (!normalizedName || !compiledPlan.headerNameSet.has(normalizedName)) {
-      merged.push(header);
-      continue;
-    }
-
-    if (lastRelevantIndexByName.get(normalizedName) !== index) {
-      continue;
-    }
-
-    const overrideHeader =
-      compiledPlan.headerByNormalizedName.get(normalizedName);
-    merged.push({
-      ...header,
-      name: overrideHeader.name,
-      value: overrideHeader.value,
-    });
-  }
-
-  const compiledHeaders = compiledPlan.compiledHeaders || compiledPlan.headers;
-  compiledHeaders.forEach((header) => {
-    if (lastRelevantIndexByName.has(header.normalizedName)) {
-      return;
-    }
-
-    merged.push(copyCompiledHeader(header));
-  });
-  return merged;
-}
-
-export function mergeRequestHeaders(requestHeaders, overrideHeaders) {
-  return mergeRequestHeadersWithCompiledPlan(
-    requestHeaders,
-    compileHeaderPlan([], overrideHeaders, ""),
-  );
 }
 
 const FIREFOX_TO_PWNFOX_COLORS = {
@@ -409,40 +187,18 @@ export function getPwnFoxColorValue(firefoxColor) {
 }
 
 export function compileHeaderRuntime(config, containers) {
-  const containerLookup = createContainerLookup(containers);
-  const relevantContainerIds = new Set([
-    FIREFOX_DEFAULT_CONTAINER,
-    ...Object.keys(containerLookup),
-    ...Object.keys(config.containerSettings),
-  ]);
-  const headerRuntime = {
-    planByContainerId: {},
-    hasAnyWork: false,
-  };
+  const colors = new Map(getContainerSlots(containers).map((slot) => [slot.cookieStoreId, slot.color]));
+  const ids = new Set([...colors.keys(), ...Object.keys(config.containerSettings)]);
+  const globalPlan = compileHeaderPlan(config.globalHeaders, [], "");
+  const planByContainerId = {};
 
-  relevantContainerIds.forEach((cookieStoreId) => {
-    const setting = config.containerSettings[cookieStoreId];
-    let pwnFoxValue = "";
-
-    if (
-      setting?.pwnFoxColorEnabled &&
-      cookieStoreId !== FIREFOX_DEFAULT_CONTAINER &&
-      containerLookup[cookieStoreId]
-    ) {
-      pwnFoxValue = getPwnFoxColorValue(containerLookup[cookieStoreId].color);
-    }
-
-    const headerPlan = compileHeaderPlan(
-      config.globalHeaders,
-      setting?.headers || [],
-      pwnFoxValue,
-    );
-    if (headerPlan) {
-      headerRuntime.planByContainerId[cookieStoreId] = headerPlan;
-    }
-  });
-
-  headerRuntime.hasAnyWork =
-    Object.keys(headerRuntime.planByContainerId).length > 0;
-  return headerRuntime;
+  for (const id of ids) {
+    const setting = config.containerSettings[id];
+    const color = setting?.pwnFoxColorEnabled ? getPwnFoxColorValue(colors.get(id)) : "";
+    const plan = color || setting?.headers.length
+      ? compileHeaderPlan(config.globalHeaders, setting.headers, color)
+      : globalPlan;
+    if (plan) planByContainerId[id] = plan;
+  }
+  return { planByContainerId };
 }

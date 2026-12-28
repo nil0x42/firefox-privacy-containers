@@ -2376,11 +2376,13 @@ test("rebuilds selected runtime slices in the extracted runtime manager module",
   runtimeManager.refreshRuntimeParts(["proxy", "hostRules"]);
 
   assert.strictEqual(state.runtime.proxyRuntime.hasAnyAssignments, false);
-  assert.strictEqual(state.runtime.headerRuntime.hasAnyWork, false);
+  assert.deepStrictEqual(state.runtime.headerRuntime.planByContainerId, {});
   assert.strictEqual(state.runtime.hostRuleRuntime.hasAnyEnabledRules, true);
 
   runtimeManager.refreshRuntimeParts(["headers", "shortcuts"]);
-  assert.strictEqual(state.runtime.headerRuntime.hasAnyWork, true);
+  const { planByContainerId } = state.runtime.headerRuntime;
+  assert.ok(planByContainerId[FIREFOX_DEFAULT_CONTAINER]);
+  assert.strictEqual(planByContainerId[FIREFOX_DEFAULT_CONTAINER], planByContainerId["firefox-container-1"]);
   assert.deepStrictEqual(state.runtime.shortcutRuntime.containerIdBySlot, [
     FIREFOX_DEFAULT_CONTAINER,
     "firefox-container-1",

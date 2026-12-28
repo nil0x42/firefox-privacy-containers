@@ -1065,7 +1065,7 @@ test("formats headers back to multiline text", () => {
   assert.strictEqual(text, "X-One: 1\nX-Two: two");
 });
 
-test("merges request headers with scoped precedence in one pass", () => {
+test("merges request headers with scoped precedence", () => {
   const merged = Header.mergeRequestHeaders(
     [
       { name: "X-Global", value: "old-global" },
@@ -1073,11 +1073,11 @@ test("merges request headers with scoped precedence in one pass", () => {
       { name: "X-Scoped", value: "old-scoped-2" },
       { name: "Accept", value: "*/*" },
     ],
-    [
-      { name: "X-PwnFox-Color", value: "cyan" },
-      { name: "X-Global", value: "global" },
-      { name: "X-Scoped", value: "scoped" },
-    ],
+    Header.compileHeaderPlan(
+      [{ name: "X-Global", value: "global" }],
+      [{ name: "X-Scoped", value: "scoped" }],
+      "cyan",
+    ),
   );
 
   assert.deepStrictEqual(merged, [
@@ -1097,7 +1097,7 @@ test("merges request headers with a compiled header plan", () => {
     ],
     "cyan",
   );
-  const merged = Header.mergeRequestHeadersWithCompiledPlan(
+  const merged = Header.mergeRequestHeaders(
     [
       { name: "X-Global", value: "old-global" },
       { name: "X-Scoped", value: "old-scoped-1" },
@@ -1121,7 +1121,7 @@ test("merges request headers with a single compiled header plan", () => {
     [{ id: "s1", name: "X-Scoped", value: "scoped" }],
     "",
   );
-  const merged = Header.mergeRequestHeadersWithCompiledPlan(
+  const merged = Header.mergeRequestHeaders(
     [
       { name: "X-Scoped", value: "old-scoped-1" },
       { name: "Accept", value: "*/*" },
@@ -1142,7 +1142,7 @@ test("appends a single compiled header plan when request has no match", () => {
     [{ id: "s1", name: "X-Scoped", value: "scoped" }],
     "",
   );
-  const merged = Header.mergeRequestHeadersWithCompiledPlan(
+  const merged = Header.mergeRequestHeaders(
     [{ name: "Accept", value: "*/*" }],
     plan,
   );
@@ -1163,7 +1163,7 @@ test("merges request headers with a small compiled header plan", () => {
     ],
     "",
   );
-  const merged = Header.mergeRequestHeadersWithCompiledPlan(
+  const merged = Header.mergeRequestHeaders(
     [
       { name: "X-Two", value: "old-two-1" },
       { name: "Accept", value: "*/*" },
@@ -1179,6 +1179,30 @@ test("merges request headers with a small compiled header plan", () => {
     { name: "X-One", value: "one" },
     { name: "X-Three", value: "three" },
   ]);
+});
+
+test("large header plans preserve unmodified duplicates and are reusable across requests", () => {
+  const plan = Header.compileHeaderPlan(
+    [{ name: "X-One", value: "old" }, { name: "X-Two", value: "2" }],
+    [{ name: "x-one", value: "1" }, { name: "X-Three", value: "3" }, { name: "X-Four", value: "4" }],
+    "blue",
+  );
+  const original = [
+    { name: "X-One", value: "old" },
+    { name: "Accept", value: "a" },
+    { name: "X-ONE", value: "old" },
+    { name: "Accept", value: "b" },
+  ];
+  const merged = Header.mergeRequestHeaders(original, plan);
+  assert.deepStrictEqual(merged, [
+    original[1], { name: "x-one", value: "1" }, original[3],
+    { name: "X-PwnFox-Color", value: "blue" }, { name: "X-Two", value: "2" },
+    { name: "X-Three", value: "3" }, { name: "X-Four", value: "4" },
+  ]);
+  merged[1].value = "changed";
+  assert.strictEqual(original[2].value, "old");
+  assert.deepStrictEqual(Header.mergeRequestHeaders([], plan), plan.headers);
+  assert.deepStrictEqual(Header.mergeRequestHeaders(original, null), original);
 });
 
 test("maps Firefox container colors to PwnFox header values", () => {

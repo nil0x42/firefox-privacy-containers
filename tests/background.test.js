@@ -2582,7 +2582,6 @@ test("compiles runtime state for proxies, headers and PwnFox", () => {
   );
 
   assert.strictEqual(runtime.proxyRuntime.hasAnyAssignments, true);
-  assert.strictEqual(runtime.headerRuntime.hasAnyWork, true);
   assert.strictEqual(runtime.proxyRuntime.hasAnyAuthAssignments, true);
   assert.deepStrictEqual(runtime.shortcutRuntime.containerIdBySlot, [
     FIREFOX_DEFAULT_CONTAINER,
@@ -2624,9 +2623,8 @@ test("compiles runtime state for proxies, headers and PwnFox", () => {
     ],
   );
   assert.strictEqual(
-    runtime.headerRuntime.planByContainerId["firefox-container-1"].compiledHeaders[0]
-      .normalizedName,
-    "x-pwnfox-color",
+    runtime.headerRuntime.planByContainerId["firefox-container-1"].indexByName.get("x-pwnfox-color"),
+    0,
   );
 });
 

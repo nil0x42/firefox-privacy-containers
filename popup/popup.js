@@ -296,7 +296,7 @@ function createHeadersDetails(headerPlan) {
   details.className = "context-headers";
 
   const summary = document.createElement("summary");
-  summary.textContent = `Headers · ${headerPlan.headerCount}`;
+  summary.textContent = `Headers · ${headerPlan.headers.length}`;
   details.appendChild(summary);
 
   const list = document.createElement("div");

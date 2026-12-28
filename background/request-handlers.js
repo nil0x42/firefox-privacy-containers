@@ -5,7 +5,7 @@ import {
   getEffectiveCookieStoreId,
   normalizeHostRule,
 } from "../domain/hosts.js";
-import { mergeRequestHeadersWithCompiledPlan } from "../domain/headers.js";
+import { mergeRequestHeaders } from "../domain/headers.js";
 
 export function createRequestHandlers(deps) {
     const {
@@ -158,7 +158,7 @@ export function createRequestHandlers(deps) {
       }
 
       return {
-        requestHeaders: mergeRequestHeadersWithCompiledPlan(
+        requestHeaders: mergeRequestHeaders(
           requestDetails.requestHeaders,
           plan,
         ),
