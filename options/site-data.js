@@ -1,4 +1,4 @@
-import { DATA_TYPES, matchesSite, parseDomains, siteTargets } from "../domain/site-data.js";
+import { DATA_TYPES, matchesDomain, matchesSite, parseDomains, siteTargets } from "../domain/site-data.js";
 import {
   assertLiveStores, clearSites, deleteEntries, prepareDeletion, readSiteData, saveEntry,
 } from "../utils/site-data.js";
@@ -13,9 +13,13 @@ function defaultFilters() {
   return { stores: [], domains: [], subdomains: true, types: [], search: "" };
 }
 
-// An empty filter covers every value, including containers without a custom identity.
-function expandsScope(selected, loaded) {
-  return selected && loaded.length && (!selected.length || selected.some((id) => !loaded.includes(id)));
+// Empty filters cover everything. Each loaded host already includes its descendants.
+function expandsScope({ stores, domains }, loaded) {
+  if (stores && loaded.stores.length && (!stores.length || stores.some((id) => !loaded.stores.includes(id)))) {
+    return true;
+  }
+  return domains && loaded.domains.length &&
+    (!domains.length || domains.some((host) => !matchesDomain(host, loaded.domains, true)));
 }
 
 function showDetails(node, title, lines) {
@@ -108,11 +112,16 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
   }
 
   function changeFilters(change) {
-    if (!data || !editor.close()) return false;
+    if (phase || !data || !editor.close()) return false;
     notify();
     filters = { ...filters, ...change };
-    if (expandsScope(change.stores, data.stores) || expandsScope(change.domains, data.domains)) {
-      refresh();
+    if (expandsScope(change, data)) {
+      const picker = document.activeElement?.closest("#site-stores, #site-domains");
+      refresh().then(() => {
+        if (picker?.isConnected && document.activeElement === document.body) {
+          picker.querySelector("input")?.focus({ preventScroll: true });
+        }
+      });
     } else applyFilters();
     return true;
   }

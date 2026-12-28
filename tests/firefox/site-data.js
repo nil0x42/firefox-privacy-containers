@@ -129,6 +129,7 @@ export async function testSiteData({ test, page, equal, admin, user, createTab, 
   async function openManager(tab) {
     const url = browser.runtime.getURL("options/app.html#site-data");
     const manager = await createTab(tab ? `${url}?focus=${tab.id}` : url);
+    await browser.tabs.update(manager.id, { active: true });
     const view = await waitFor(() => {
       const candidate = extensionView(url);
       return candidate?.document.querySelector(".site-data[aria-busy=false] tbody tr") && candidate;
@@ -145,10 +146,22 @@ export async function testSiteData({ test, page, equal, admin, user, createTab, 
       input.focus();
       set(input, value);
       input.dispatchEvent(new view.KeyboardEvent("keydown", { key: "Enter" }));
-      input.blur();
     }
     return { get, set, saved, pick, close: () => browser.tabs.remove(manager.id) };
   }
+
+  await test("expanding the popup filters keeps the picker ready for the next selection", async () => {
+    const { get, pick, close } = await openManager(other);
+    for (const [where, value] of [["#site-domains", "example.test"], ["#site-stores", admin.name]]) {
+      pick(where, value);
+      await waitFor(() => get(".site-data[aria-busy=false]"), "expanded filters");
+      const input = get(where + " input");
+      equal(input.ownerDocument.activeElement, input, "keyboard focus");
+      equal(input.getAttribute("aria-expanded"), "true", "open picker");
+      equal(get(where).querySelectorAll(".picker-token-tag").length, 2, "both filters retained");
+    }
+    await close();
+  });
 
   await test("the options manager edits one tab and confirms a filtered selection", async () => {
     const { get, set, saved, close } = await openManager(other);

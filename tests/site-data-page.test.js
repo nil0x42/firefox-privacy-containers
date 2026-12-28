@@ -244,7 +244,7 @@ test("the popup target restricts the initial read, even after a failure", async 
 });
 
 test("expanding popup filters reads only requested stores and hosts, then narrows locally", async (t) => {
-  const { api, manager, jar, tabs, calls, all, add, click } = mount(t);
+  const { api, window, manager, jar, tabs, calls, q, all, add, click } = mount(t);
   const stores = [];
   const getAll = api.cookies.getAll;
   api.cookies.getAll = (query) => {
@@ -254,13 +254,19 @@ test("expanding popup filters reads only requested stores and hosts, then narrow
   jar.push(cookie(), cookie({ storeId: WORK }), cookie({ domain: "second.test" }));
   tabs.push({ ...tabs[0], id: 9, cookieStoreId: WORK }, { ...tabs[0], id: 10, url: "https://other.test/" });
   await manager.refresh("8");
+  add("#site-domains", "api.example.test");
+  await settle();
+  assert.deepEqual(stores, [DEFAULT], "adding a known subdomain needs no refresh");
+  click("#site-domains .picker-token-tag:last-of-type button");
   add("#site-domains", "second.test");
   await settle();
+  assert.equal(window.document.activeElement, q("#site-domains input"));
   assert.deepEqual(stores, [DEFAULT, DEFAULT]);
   assert.deepEqual(calls.map((item) => item.tabId), [8, 8]);
   assert.equal(all("tbody tr").length, 2);
   add("#site-stores", "work");
   await settle();
+  assert.equal(window.document.activeElement, q("#site-stores input"));
   assert.deepEqual(stores, [DEFAULT, DEFAULT, DEFAULT, WORK]);
   assert.deepEqual(calls.map((item) => item.tabId), [8, 8, 8, 9]);
   assert.equal(all("tbody tr").length, 3);
