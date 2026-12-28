@@ -210,6 +210,36 @@ test("the popup target restricts the initial read, even after a failure", async 
   assert.deepEqual(calls.map((item) => item.tabId), [8, 8, 9]);
 });
 
+test("expanding popup filters reads only requested stores and hosts, then narrows locally", async (t) => {
+  const { api, manager, jar, tabs, calls, all, add, click } = mount(t);
+  const stores = [];
+  const getAll = api.cookies.getAll;
+  api.cookies.getAll = (query) => {
+    stores.push(query.storeId);
+    return getAll(query);
+  };
+  jar.push(cookie(), cookie({ storeId: WORK }), cookie({ domain: "second.test" }));
+  tabs.push({ ...tabs[0], id: 9, cookieStoreId: WORK }, { ...tabs[0], id: 10, url: "https://other.test/" });
+  await manager.refresh("8");
+  add("#site-domains", "second.test");
+  await settle();
+  assert.deepEqual(stores, [DEFAULT, DEFAULT]);
+  assert.deepEqual(calls.map((item) => item.tabId), [8, 8]);
+  assert.equal(all("tbody tr").length, 2);
+  add("#site-stores", "work");
+  await settle();
+  assert.deepEqual(stores, [DEFAULT, DEFAULT, DEFAULT, WORK]);
+  assert.deepEqual(calls.map((item) => item.tabId), [8, 8, 8, 9]);
+  assert.equal(all("tbody tr").length, 3);
+  click("#site-domains .picker-token-tag button");
+  await settle();
+  assert.equal(all("tbody tr").length, 1);
+  assert.equal(stores.length, 4);
+  click("#site-domains .picker-token-tag button");
+  await settle();
+  assert.ok(calls.some((item) => item.tabId === 10));
+});
+
 test("individual editing masks values, preserves cookie identity and prevents stale saves", async (t) => {
   const { manager, q, window, jar, click, input, field, media, locks } = mount(t);
   jar.push(cookie({ domain: ".example.test", hostOnly: false, value: "private", path: "/app" }));

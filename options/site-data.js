@@ -13,6 +13,11 @@ function defaultFilters() {
   return { stores: [], domains: [], subdomains: true, types: [], search: "" };
 }
 
+// An empty filter covers every value, including containers without a custom identity.
+function expandsScope(selected, loaded) {
+  return selected && loaded.length && (!selected.length || selected.some((id) => !loaded.includes(id)));
+}
+
 function showDetails(node, title, lines) {
   node.hidden = !lines.length;
   node.replaceChildren();
@@ -37,7 +42,6 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
   let filters = defaultFilters();
   let data;
   let phase = "";
-  let limited = false;
   let pendingSource = "";
 
   const table = createSiteTable(view, { renderTag, open, onDelete });
@@ -107,8 +111,7 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
     if (!data || !editor.close()) return false;
     notify();
     Object.assign(filters, change);
-    if (limited && (change.stores || change.domains)) {
-      limited = false;
+    if (expandsScope(change.stores, data.stores) || expandsScope(change.domains, data.domains)) {
       refresh();
     } else applyFilters();
     return true;
@@ -156,8 +159,7 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
     subdomains.checked = true;
     table.resetSelection();
     notify();
-    if (limited || !data) {
-      limited = false;
+    if (!data || data.stores.length || data.domains.length) {
       refresh();
     } else {
       renderPickers();
@@ -187,15 +189,14 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
         if (!source || !choices.has(source.storeId)) throw new Error();
         filters.stores = [source.storeId];
         filters.domains = [source.host];
-        limited = true;
         pendingSource = "";
       }
-      if (filters.stores.some((id) => !choices.has(id))) throw new Error();
-      const scope = limited ? { domains: filters.domains, subdomains: true } : null;
-      const snapshot = await readSiteData(browser, limited ? filters.stores : [...choices.keys()],
-        scope, signal);
+      const { stores, domains } = filters;
+      if (stores.some((id) => !choices.has(id))) throw new Error();
+      const snapshot = await readSiteData(browser, stores.length ? stores : [...choices.keys()],
+        domains.length ? { domains, subdomains: true } : null, signal);
       if (signal.aborted) return;
-      data = snapshot;
+      data = { ...snapshot, stores, domains };
       renderPickers();
       applyFilters();
     } catch {
