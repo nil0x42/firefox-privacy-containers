@@ -18,9 +18,9 @@ import {
   recoverImportTransaction,
   replaceContainersFromImport,
 } from "./container-import.js";
-import { importShortcutSnapshot, onShortcutChange } from "./shortcut-assignments.js";
+import { getCommandConflictLabel, importShortcutSnapshot, onShortcutChange } from "./shortcut-assignments.js";
+import { createShortcutFields } from "./shortcut-fields.js";
 import { createId } from "../domain/ids.js";
-import * as Shortcut from "../domain/shortcuts.js";
 import {
   createConfigDraftController,
   createOptionsState,
@@ -56,10 +56,6 @@ import { MOVE_DOWN_ICON_SVG, setSvgIcon as setIcon } from "../ui/icons.js";
 
 const TRASH_ICON_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-2 6h2v9H7V9Zm4 0h2v9h-2V9Zm4 0h2v9h-2V9Z" fill="currentColor"/></svg>';
-const CLEAR_ICON_SVG =
-  '<svg viewBox="0 0 640 640" aria-hidden="true"><path d="M576 192C576 156.7 547.3 128 512 128L205.3 128C188.3 128 172 134.7 160 146.7L9.4 297.4C3.4 303.4 0 311.5 0 320C0 328.5 3.4 336.6 9.4 342.6L160 493.3C172 505.3 188.3 512 205.3 512L512 512C547.3 512 576 483.3 576 448L576 192zM284.1 252.1C293.5 242.7 308.7 242.7 318 252.1L351.9 286L385.8 252.1C395.2 242.7 410.4 242.7 419.7 252.1C429 261.5 429.1 276.7 419.7 286L385.8 319.9L419.7 353.8C429.1 363.2 429.1 378.4 419.7 387.7C410.3 397 395.1 397.1 385.8 387.7L351.9 353.8L318 387.7C308.6 397.1 293.4 397.1 284.1 387.7C274.8 378.3 274.7 363.1 284.1 353.8L318 319.9L284.1 286C274.7 276.6 274.7 261.4 284.1 252.1z" fill="currentColor"/></svg>';
-const KEYBOARD_ICON_SVG =
-  '<svg viewBox="0 0 640 640" aria-hidden="true"><path d="M96 128C60.7 128 32 156.7 32 192L32 448C32 483.3 60.7 512 96 512L544 512C579.3 512 608 483.3 608 448L608 192C608 156.7 579.3 128 544 128L96 128zM112 192L144 192C152.8 192 160 199.2 160 208L160 240C160 248.8 152.8 256 144 256L112 256C103.2 256 96 248.8 96 240L96 208C96 199.2 103.2 192 112 192zM96 304C96 295.2 103.2 288 112 288L144 288C152.8 288 160 295.2 160 304L160 336C160 344.8 152.8 352 144 352L112 352C103.2 352 96 344.8 96 336L96 304zM208 192L240 192C248.8 192 256 199.2 256 208L256 240C256 248.8 248.8 256 240 256L208 256C199.2 256 192 248.8 192 240L192 208C192 199.2 199.2 192 208 192zM192 304C192 295.2 199.2 288 208 288L240 288C248.8 288 256 295.2 256 304L256 336C256 344.8 248.8 352 240 352L208 352C199.2 352 192 344.8 192 336L192 304zM208 384L432 384C440.8 384 448 391.2 448 400L448 432C448 440.8 440.8 448 432 448L208 448C199.2 448 192 440.8 192 432L192 400C192 391.2 199.2 384 208 384zM288 208C288 199.2 295.2 192 304 192L336 192C344.8 192 352 199.2 352 208L352 240C352 248.8 344.8 256 336 256L304 256C295.2 256 288 248.8 288 240L288 208zM304 288L336 288C344.8 288 352 295.2 352 304L352 336C352 344.8 344.8 352 336 352L304 352C295.2 352 288 344.8 288 336L288 304C288 295.2 295.2 288 304 288zM384 208C384 199.2 391.2 192 400 192L432 192C440.8 192 448 199.2 448 208L448 240C448 248.8 440.8 256 432 256L400 256C391.2 256 384 248.8 384 240L384 208zM400 288L432 288C440.8 288 448 295.2 448 304L448 336C448 344.8 440.8 352 432 352L400 352C391.2 352 384 344.8 384 336L384 304C384 295.2 391.2 288 400 288zM480 208C480 199.2 487.2 192 496 192L528 192C536.8 192 544 199.2 544 208L544 240C544 248.8 536.8 256 528 256L496 256C487.2 256 480 248.8 480 240L480 208zM496 288L528 288C536.8 288 544 295.2 544 304L544 336C544 344.8 536.8 352 528 352L496 352C487.2 352 480 344.8 480 336L480 304C480 295.2 487.2 288 496 288z" fill="currentColor"/></svg>';
 const MOVE_UP_ICON_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5 6 11h4v8h4v-8h4l-6-6Z" fill="currentColor"/></svg>';
 const ADD_ICON_SVG =
@@ -86,8 +82,8 @@ const REFRESH_ICON_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v6h-6M20 11a8 8 0 1 0-2 6"/></svg>';
 
 const state = createOptionsState();
+const shortcuts = createShortcutFields(state, setStatus);
 let siteData = null;
-
 
 function getOptionsAppRoot() {
   return document.getElementById("app");
@@ -831,71 +827,6 @@ function createToggleOption(labelText, checkbox, helpText) {
   });
 }
 
-function syncShortcutCaptureField(input, clearButton, shortcutValue) {
-  const value = shortcutValue || "";
-  input.value = value;
-  input.parentElement?.classList.toggle("is-empty", !value);
-  clearButton.disabled = !value;
-}
-
-function getCommandByName(commandName) {
-  return state.commands.find((command) => command.name === commandName) || null;
-}
-
-function getCommandShortcut(commandName) {
-  return getCommandByName(commandName)?.shortcut || "";
-}
-
-function normalizeShortcutValue(value) {
-  return typeof value === "string" ? value.trim() : "";
-}
-
-function getCommandConflictLabel(
-  commandName,
-  commands = state.commands,
-  containers = state.containers,
-) {
-  const description = (commands || []).find((command) => command.name === commandName)
-    ?.description;
-  if (typeof description === "string" && description.trim()) {
-    return description.trim();
-  }
-
-  const slot = Shortcut.getSlotNumberFromCommandName(commandName);
-  const container = slot && Container.getContainerSlot(containers, slot);
-  return Shortcut.getShortcutCommandDescription(commandName, container?.name || `container slot ${slot}`)
-    || "another Privacy Containers shortcut";
-}
-
-function getInternalShortcutConflictIssue(
-  commandName,
-  shortcut,
-  commands = state.commands,
-  containers = state.containers,
-) {
-  const requestedShortcut = normalizeShortcutValue(shortcut);
-  if (!requestedShortcut) {
-    return "";
-  }
-
-  const conflictingCommand = (commands || []).find(
-    (command) =>
-      command &&
-      command.name !== commandName &&
-      normalizeShortcutValue(command.shortcut) === requestedShortcut,
-  );
-  if (!conflictingCommand) {
-    return "";
-  }
-
-  const conflictLabel = getCommandConflictLabel(
-    conflictingCommand.name,
-    commands,
-    containers,
-  );
-  return `Shortcut "${requestedShortcut}" is already used by "${conflictLabel}".`;
-}
-
 function ensureContainerSetting(cookieStoreId) {
   if (!state.config.containerSettings[cookieStoreId]) {
     state.config.containerSettings[cookieStoreId] =
@@ -1150,10 +1081,6 @@ async function refreshState() {
   state.commands = commands;
   state.colorChoices = identityChoices.colors;
   state.iconChoices = identityChoices.icons;
-}
-
-async function refreshCommands() {
-  state.commands = await browser.commands.getAll();
 }
 
 function getTransferValidationOptions() {
@@ -1633,40 +1560,6 @@ async function reloadPersistedState() {
   return true;
 }
 
-async function updateCommandShortcut(commandName, shortcut, message) {
-  await refreshCommands();
-  const internalConflictIssue = getInternalShortcutConflictIssue(
-    commandName,
-    shortcut,
-  );
-  if (internalConflictIssue) {
-    throw new Error(
-      `${internalConflictIssue} Assign a different combination or clear the other shortcut first.`,
-    );
-  }
-
-  await browser.commands.update({
-    name: commandName,
-    shortcut,
-  });
-  await refreshCommands();
-  const activeShortcut = getCommandShortcut(commandName);
-  const activationIssue = Shortcut.getShortcutActivationIssue(
-    shortcut,
-    activeShortcut,
-  );
-  syncVisibleShortcutFields();
-
-  if (activationIssue) {
-    throw new Error(
-      `${activationIssue} Try another combination or use Shortcut settings.`,
-    );
-  }
-
-  setStatus(message, false);
-  return activeShortcut;
-}
-
 const HEADER_ACTIONS = {
   containers: { label: "Create new container", run: createContainerAndFocus },
   proxies: { label: "Create new proxy", run: createProxyAndFocus },
@@ -1744,95 +1637,6 @@ function renderTabNav() {
   }));
 }
 
-function createShortcutEntry(label, commandName, helpText) {
-  const row = element("div", "shortcut-entry");
-  row.dataset.commandName = commandName;
-
-  const title = element("div", "shortcut-entry-label");
-
-  const icon = element("span", "shortcut-entry-icon");
-  setIcon(icon, KEYBOARD_ICON_SVG);
-  title.appendChild(icon);
-
-  const text = element("span", "shortcut-entry-text", label);
-  title.appendChild(text);
-
-  if (helpText) {
-    title.appendChild(createHelp(helpText));
-  }
-
-  const inputWrap = element("div", "shortcut-input-wrap");
-
-  const input = createInput("", "Press shortcut");
-  input.className = "shortcut-capture compact-shortcut-input";
-  input.dataset.commandName = commandName;
-  input.readOnly = true;
-  input.onkeydown = (event) => {
-    event.preventDefault();
-
-    if (event.key === "Escape") {
-      input.blur();
-      syncShortcutCaptureField(input, clearButton, getCommandShortcut(commandName));
-      return;
-    }
-
-    const shortcutValue = Shortcut.captureShortcutFromEventData(event);
-    if (!shortcutValue) {
-      setStatus(
-        "Shortcut capture requires Ctrl, Alt or Command plus a supported key.",
-        true,
-      );
-      return;
-    }
-
-    updateCommandShortcut(commandName, shortcutValue, "Shortcut updated.")
-      .then((activeShortcut) => {
-        syncShortcutCaptureField(input, clearButton, activeShortcut);
-      })
-      .catch((error) => {
-        syncShortcutCaptureField(input, clearButton, getCommandShortcut(commandName));
-        setStatus(error.message, true);
-      });
-  };
-
-  const clearButton = document.createElement("button");
-  clearButton.type = "button";
-  clearButton.className = "shortcut-clear-button";
-  clearButton.dataset.commandName = commandName;
-  clearButton.title = "Reset shortcut";
-  clearButton.setAttribute("aria-label", "Reset shortcut");
-  setIcon(clearButton, CLEAR_ICON_SVG);
-  clearButton.onclick = async () => {
-    const activeShortcut = await updateCommandShortcut(
-      commandName,
-      "",
-      "Shortcut cleared.",
-    );
-    syncShortcutCaptureField(input, clearButton, activeShortcut);
-  };
-
-  inputWrap.appendChild(input);
-  inputWrap.appendChild(clearButton);
-  syncShortcutCaptureField(input, clearButton, getCommandShortcut(commandName));
-  row.appendChild(title);
-  row.appendChild(inputWrap);
-  return row;
-}
-
-function syncVisibleShortcutFields(root) {
-  const scope = root || document;
-  scope.querySelectorAll(".shortcut-entry[data-command-name]").forEach((row) => {
-    const commandName = row.dataset.commandName || "";
-    const input = row.querySelector(".shortcut-capture");
-    const clearButton = row.querySelector(".shortcut-clear-button");
-    if (!(input instanceof HTMLInputElement) || !(clearButton instanceof HTMLElement)) {
-      return;
-    }
-
-    syncShortcutCaptureField(input, clearButton, getCommandShortcut(commandName));
-  });
-}
-
 function renderGlobalOptions(root) {
   const panel = createPanel(
     "Global Options",
@@ -1854,57 +1658,7 @@ function renderGlobalOptions(root) {
 
   const layout = element("div", "config-grid global-options-grid");
 
-  const shortcutColumns = [
-    [
-      {
-        label: "Open a new tab on the current container",
-        commandName: Shortcut.OPEN_CURRENT_CONTAINER_TAB_COMMAND,
-        helpText:
-          "Open a blank tab next to the current one, reusing the active tab container.",
-      },
-      {
-        label: "Go one tab to the left",
-        commandName: Shortcut.GO_ONE_TAB_LEFT_COMMAND,
-        helpText: "Activate the previous tab in the current window and wrap at the edge.",
-      },
-      {
-        label: "Go one tab to the right",
-        commandName: Shortcut.GO_ONE_TAB_RIGHT_COMMAND,
-        helpText: "Activate the next tab in the current window and wrap at the edge.",
-      },
-    ],
-    [
-      {
-        label: "Pin/Unpin tab",
-        commandName: Shortcut.TOGGLE_TAB_PINNED_COMMAND,
-        helpText: "Toggle pinning for the active tab in the current window.",
-      },
-      {
-        label: "Move tab right",
-        commandName: Shortcut.MOVE_TAB_RIGHT_COMMAND,
-        helpText:
-          "Move the active tab one position right within its pinned or unpinned group.",
-      },
-      {
-        label: "Move tab left",
-        commandName: Shortcut.MOVE_TAB_LEFT_COMMAND,
-        helpText:
-          "Move the active tab one position left within its pinned or unpinned group.",
-      },
-    ],
-  ];
-
-  shortcutColumns.forEach((entries) => {
-    const column = element("div", "config-column global-options-column global-options-shortcuts-column");
-    const shortcutGroup = element("div", "intrinsic-stack-group shortcut-list");
-    entries.forEach((entry) => {
-      shortcutGroup.appendChild(
-        createShortcutEntry(entry.label, entry.commandName, entry.helpText),
-      );
-    });
-    column.appendChild(shortcutGroup);
-    layout.appendChild(column);
-  });
+  shortcuts.appendGlobal(layout);
 
   const headersColumn = document.createElement("div");
   headersColumn.className =
@@ -1970,32 +1724,6 @@ function bindHeaderTextarea(
     applyHeaders(result.headers);
     scheduleConfigSave(400, "Headers saved.");
   };
-}
-
-function appendContainerShortcutControls(slotEntry, group, root) {
-  if (!slotEntry.supportsShortcuts) {
-    root.appendChild(
-      createNote(
-        "Per-container keyboard shortcuts are available for the first 30 container shortcuts only.",
-      ),
-    );
-    return;
-  }
-
-  group.appendChild(
-    createShortcutEntry(
-      "Open a new tab on this container",
-      Shortcut.getOpenContainerSlotCommandName(slotEntry.slot),
-      "Opens a blank tab next to the active tab and assigns this container.",
-    ),
-  );
-  group.appendChild(
-    createShortcutEntry(
-      "Reopen current tab on this container",
-      Shortcut.getReopenContainerSlotCommandName(slotEntry.slot),
-      "Reopens web pages and blank tabs in this container. Other URLs stay in Firefox's default container.",
-    ),
-  );
 }
 
 function assertContainerCanBeDeleted(config, container) {
@@ -2127,7 +1855,7 @@ function createContainerCard(
   const proxyShortcutGroup = element("div", "intrinsic-stack-group container-proxy-shortcut-group shortcut-list");
   proxyShortcutGroup.appendChild(proxyPicker);
   leftStack.appendChild(proxyShortcutGroup);
-  appendContainerShortcutControls(slotEntry, proxyShortcutGroup, leftStack);
+  shortcuts.appendContainer(slotEntry, proxyShortcutGroup, leftStack);
 
   if (proxyWarning) leftStack.appendChild(proxyWarning);
   leftColumn.appendChild(leftStack);
@@ -2967,13 +2695,7 @@ function bindEvents() {
     receiveRemoteBundle(nextBundle);
   });
 
-  onShortcutChange(() => {
-    refreshCommands()
-      .then(() => {
-        syncVisibleShortcutFields();
-      })
-      .catch((error) => setStatus(error.message, true));
-  });
+  onShortcutChange(() => shortcuts.refresh().catch((error) => setStatus(error.message, true)));
 
   window.addEventListener("pagehide", () => {
     closeAppearance();
@@ -3046,7 +2768,6 @@ async function main() {
 
 export {
   buildTabSummaries,
-  getInternalShortcutConflictIssue,
   main,
   shouldShowExternalContainerGuessWarning,
 };

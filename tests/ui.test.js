@@ -16,10 +16,10 @@ import {
   getReopenableTabValidation,
 } from "../domain/tabs.js";
 import * as IdentityChoices from "../options/contextual-identities.js";
+import { getInternalShortcutConflictIssue } from "../options/shortcut-assignments.js";
 import { buildInsertKeyframes, buildReorderKeyframes } from "../options/cards.js";
 import {
   buildTabSummaries,
-  getInternalShortcutConflictIssue,
   shouldShowExternalContainerGuessWarning,
 } from "../options/app.js";
 import { showNotification } from "../background/notifications.js";

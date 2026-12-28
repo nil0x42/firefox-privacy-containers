@@ -113,9 +113,8 @@ export function captureShortcutFromEventData(eventData) {
 export function getShortcutActivationIssue(requestedShortcut, activeShortcut) {
   const requested = normalizeText(requestedShortcut);
   const active = normalizeText(activeShortcut);
-  if (!requested || requested === active) {
-    return "";
-  }
+  if (requested === active) return "";
+  if (!requested) return "Firefox did not clear this shortcut.";
 
   return `Firefox did not activate "${requested}". It likely conflicts with the browser or another add-on.`;
 }

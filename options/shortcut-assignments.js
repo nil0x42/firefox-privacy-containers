@@ -1,11 +1,42 @@
+import { getContainerSlot } from "../domain/containers.js";
+import { getShortcutCommandDescription, getSlotNumberFromCommandName } from "../domain/shortcuts.js";
+import { normalizeText } from "../domain/values.js";
 import * as ConfigTransfer from "./config-transfer.js";
 
 let pendingWrites = 0;
+
+export function getCommandConflictLabel(name, commands, containers) {
+  const description = normalizeText(commands.find((command) => command.name === name)?.description);
+  if (description) return description;
+  const slot = getSlotNumberFromCommandName(name);
+  const container = slot && getContainerSlot(containers, slot);
+  return getShortcutCommandDescription(name, container?.name || `container slot ${slot}`)
+    || "another Privacy Containers shortcut";
+}
+
+export function getInternalShortcutConflictIssue(name, shortcut, commands, containers) {
+  const requested = normalizeText(shortcut);
+  if (!requested) return "";
+  const conflict = commands.find((command) =>
+    command.name !== name && normalizeText(command.shortcut) === requested);
+  if (!conflict) return "";
+  const label = getCommandConflictLabel(conflict.name, commands, containers);
+  return `Shortcut "${requested}" is already used by "${label}".`;
+}
 
 export function onShortcutChange(listener) {
   browser.commands.onChanged.addListener(() => {
     if (!pendingWrites) listener();
   });
+}
+
+export async function assignShortcut(name, shortcut) {
+  pendingWrites++;
+  try {
+    await browser.commands.update({ name, shortcut });
+  } finally {
+    pendingWrites--;
+  }
 }
 
 export async function readShortcuts(names) {
@@ -28,23 +59,18 @@ export async function writeShortcuts(current, target, { platform, failed } = {})
 
   async function assign(name, shortcut) {
     try {
-      await browser.commands.update({ name, shortcut });
+      await assignShortcut(name, shortcut);
     } catch (error) {
       if (!failed) throw error;
       failed.add(name);
     }
   }
 
-  pendingWrites++;
-  try {
-    for (const name of changed) {
-      if (current.get(name)) await assign(name, "");
-    }
-    for (const name of changed) {
-      if (!failed?.has(name) && target.get(name)) await assign(name, target.get(name));
-    }
-  } finally {
-    pendingWrites--;
+  for (const name of changed) {
+    if (current.get(name)) await assign(name, "");
+  }
+  for (const name of changed) {
+    if (!failed?.has(name) && target.get(name)) await assign(name, target.get(name));
   }
   return changed;
 }
@@ -70,7 +96,7 @@ export async function importShortcutSnapshot(shortcuts, platform) {
       continue;
     }
     try {
-      await browser.commands.update({ name, shortcut });
+      await assignShortcut(name, shortcut);
     } catch {
       restoreFailedNames.push(name);
     }

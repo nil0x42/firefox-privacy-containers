@@ -3,6 +3,8 @@ import test from "node:test";
 import { JSDOM } from "jsdom";
 import { closeAppearance, createAppearance } from "../options/appearance.js";
 import { createProxyPicker, getProxyChoices } from "../options/proxy-picker.js";
+import { createShortcutFields } from "../options/shortcut-fields.js";
+import { onShortcutChange } from "../options/shortcut-assignments.js";
 import {
   createCheckbox,
   createField,
@@ -55,6 +57,58 @@ test("builds reusable options form controls", () => {
     delete globalThis.document;
     delete globalThis.window;
   }
+});
+
+test("shortcut fields keep Tab navigation, check Firefox results and report failed clears", async (t) => {
+  const { window } = new JSDOM("<!doctype html>");
+  const { document } = window;
+  const state = { commands: [], containers: [] };
+  const messages = [];
+  let assigned = "";
+  let changed;
+  let reads = 0;
+  globalThis.document = document;
+  globalThis.browser = { commands: {
+    onChanged: { addListener(listener) { changed = listener; } },
+    async getAll() {
+      reads++;
+      return [{ name: row.dataset.commandName, shortcut: assigned }];
+    },
+    async update({ shortcut }) { assigned = shortcut; changed(); },
+  } };
+  t.after(() => {
+    window.close();
+    delete globalThis.document;
+    delete globalThis.browser;
+  });
+  const fields = createShortcutFields(state, (message, failed) => messages.push({ message, failed }));
+  fields.appendGlobal(document.body);
+  onShortcutChange(fields.refresh);
+  const row = document.querySelector(".shortcut-entry");
+  const input = row.querySelector("input");
+  const clear = row.querySelector(".shortcut-clear-button");
+  for (const key of ["Tab", "Control", "Shift"]) {
+    assert.ok(input.dispatchEvent(new window.KeyboardEvent("keydown", { key, cancelable: true })));
+  }
+  assert.equal(messages.length, 0);
+  await input.onkeydown(new window.KeyboardEvent("keydown", { key: "t", ctrlKey: true }));
+  assert.equal(input.value, "Ctrl+T");
+  assert.equal(reads, 2, "one conflict check and one verification");
+  assert.equal(clear.disabled, false);
+  const { commands } = globalThis.browser;
+  const { update } = commands;
+  commands.update = async () => { throw new Error("Write failed"); };
+  await clear.onclick();
+  assert.deepEqual(messages.at(-1), { message: "Write failed", failed: true });
+  commands.update = async () => {};
+  await clear.onclick();
+  assert.match(messages.at(-1).message, /did not clear/);
+  assert.equal(input.value, "Ctrl+T");
+  commands.update = update;
+  await clear.onclick();
+  assert.equal(input.value, "");
+  assert.ok(clear.disabled);
+  assert.equal(messages.at(-1).failed, false);
 });
 
 test("proxy menus build options on demand and share mouse and keyboard selection", (t) => {

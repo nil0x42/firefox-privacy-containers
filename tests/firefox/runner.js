@@ -267,20 +267,26 @@ try {
     const after = getOpenContainerSlotCommandName(index + 2);
     const shortcut = async (command) =>
       (await browser.commands.getAll()).find(({ name }) => name === command)?.shortcut || "";
-    await browser.commands.update({ name: before, shortcut: "Ctrl+Alt+F8" });
-    const original = await shortcut(before);
-    equal(Boolean(original), true, "shortcut assigned");
     const url = browser.runtime.getURL(`options/app.html#containers?focus=${admin.cookieStoreId}`);
     const tab = await createTab(url);
     await browser.tabs.update(tab.id, { active: true });
     const card = await waitFor(() => extensionView(url)?.document.getElementById(
       `containers:${admin.cookieStoreId}`,
     ), "container controls");
+    const doc = card.ownerDocument;
+    const status = doc.getElementById("status");
+    const capture = card.querySelector(".shortcut-capture");
+    await capture.onkeydown(new doc.defaultView.KeyboardEvent("keydown", {
+      key: "F8", ctrlKey: true, altKey: true,
+    }));
+    equal(status.className, "ok", status.textContent);
+    const original = await shortcut(before);
+    equal(Boolean(original), true, "shortcut assigned");
+    equal(capture.value, original, "displayed shortcut");
     const headers = card.querySelector("textarea");
     headers.value = "X-Move: saved";
-    headers.dispatchEvent(new card.ownerDocument.defaultView.Event("input"));
+    headers.dispatchEvent(new doc.defaultView.Event("input"));
     await card.querySelector('[title="Move down"]').onclick();
-    const status = card.ownerDocument.getElementById("status");
     equal(status.className, "ok", status.textContent);
     const saved = await getConfigBundle();
     equal(saved.config.containerSettings[admin.cookieStoreId].headers[0]?.name, "X-Move", "pending header");
@@ -288,6 +294,9 @@ try {
     equal(live[index + 1].cookieStoreId, admin.cookieStoreId, "new position");
     equal(await shortcut(after), original, "shortcut follows the container");
     equal(await shortcut(before), "", "previous slot cleared");
+    const moved = doc.getElementById(`containers:${admin.cookieStoreId}`);
+    await moved.querySelector(".shortcut-clear-button").onclick();
+    equal(await shortcut(after), "", "shortcut cleared from its new slot");
   });
 
   await test("imports replace foreign containers and update same-profile containers in place", async () => {
