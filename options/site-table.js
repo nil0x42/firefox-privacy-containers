@@ -1,4 +1,4 @@
-import { DATA_TYPES, entryScope, selectRange, tabLabel } from "../domain/site-data.js";
+import { DATA_TYPES, entryScope, filterEntries, selectRange, tabLabel } from "../domain/site-data.js";
 import { actionButton, createCheckbox, element } from "./dom.js";
 import { containerLabel } from "./picker.js";
 
@@ -20,6 +20,8 @@ export function createSiteTable(root, { renderTag, open, onDelete }) {
   const selection = new Set();
   let anchor = null;
   let page = 0;
+  let rows;
+  let filters;
   let entries = [];
   let choices;
   let order = "host";
@@ -36,10 +38,8 @@ export function createSiteTable(root, { renderTag, open, onDelete }) {
     deselect.hidden = remove.hidden = !n;
     clear.hidden = n > 0;
     count.textContent = n ? `${n} selected of ${entries.length}` : summary;
-    Array.from(body.rows).forEach((row, i) => {
-      const checked = selection.has(entries[page * PAGE_SIZE + i]);
-      row.querySelector("input").checked = checked;
-      row.classList.toggle("is-selected", checked);
+    body.querySelectorAll("input").forEach((checkbox, i) => {
+      checkbox.checked = selection.has(entries[page * PAGE_SIZE + i]);
     });
   }
 
@@ -73,11 +73,6 @@ export function createSiteTable(root, { renderTag, open, onDelete }) {
     const accessibleName = [name || "(empty)", host, containerLabel(container), DATA_TYPES[type], scope].join(", ");
     const checkbox = createCheckbox(false);
     checkbox.setAttribute("aria-label", `Select ${accessibleName}`);
-    checkbox.onclick = (event) => {
-      selectRange(entries, selection, event.shiftKey ? anchor : null, entry, checkbox.checked);
-      anchor = entry;
-      syncSelection();
-    };
     const check = element("td");
     check.append(checkbox);
     const identity = element("td");
@@ -98,7 +93,10 @@ export function createSiteTable(root, { renderTag, open, onDelete }) {
     row.append(check, domain, identity, badge, key, context);
     row.onclick = (event) => {
       if (check.contains(event.target)) {
-        if (event.target !== checkbox) checkbox.click();
+        if (event.target !== checkbox) checkbox.checked = !checkbox.checked;
+        selectRange(entries, selection, event.shiftKey ? anchor : null, entry, checkbox.checked);
+        anchor = entry;
+        syncSelection();
       } else if (open(entry)) {
         clearActive();
         active = entry;
@@ -121,7 +119,6 @@ export function createSiteTable(root, { renderTag, open, onDelete }) {
   }
 
   function sort() {
-    page = 0;
     for (const header of headers) {
       if (header.dataset.sort === order) {
         header.parentElement.setAttribute("aria-sort", direction === 1 ? "ascending" : "descending");
@@ -132,12 +129,12 @@ export function createSiteTable(root, { renderTag, open, onDelete }) {
       if (order === "type") return DATA_TYPES[entry.type];
       return entry[order];
     }
-    entries.sort((a, b) => direction * (
-      sorter.compare(sortKey(a), sortKey(b)) || sorter.compare(a.host, b.host) ||
-      sorter.compare(a.storeId, b.storeId) || sorter.compare(a.name, b.name) ||
-      sorter.compare(entryScope(a), entryScope(b))
+    const compare = (a, b) => a === b ? 0 : sorter.compare(a, b);
+    rows.sort((a, b) => direction * (
+      compare(sortKey(a), sortKey(b)) || compare(a.host, b.host) ||
+      compare(a.storeId, b.storeId) || compare(a.name, b.name) ||
+      compare(entryScope(a), entryScope(b))
     ));
-    renderPage();
   }
 
   for (const header of headers) {
@@ -145,26 +142,42 @@ export function createSiteTable(root, { renderTag, open, onDelete }) {
       direction = order === header.dataset.sort ? -direction : 1;
       order = header.dataset.sort;
       sort();
+      showResults();
     };
   }
   prev.onclick = () => { page--; renderPage(); };
   next.onclick = () => { page++; renderPage(); };
 
-  function update(filtered, containers, message) {
-    choices = containers;
-    entries = filtered;
+  function showResults() {
+    const { visible, counts } = filterEntries(rows, filters);
+    entries = visible;
+    page = 0;
+    anchor = null;
     const hosts = new Set(entries.map((entry) => entry.host)).size;
     const stores = new Set(entries.map((entry) => entry.storeId)).size;
     summary = `${entries.length} ${entries.length === 1 ? "entry" : "entries"} · ${hosts} domain${hosts === 1 ? "" : "s"} · ${stores} container${stores === 1 ? "" : "s"}`;
     if (selection.size) {
-      const visible = new Set(entries);
+      const remaining = new Set(entries);
       for (const entry of selection) {
-        if (!visible.has(entry)) selection.delete(entry);
+        if (!remaining.has(entry)) selection.delete(entry);
       }
     }
-    anchor = null;
-    empty.textContent = message || "No matching entries. Try changing the filters.";
-    sort();
+    renderPage();
+    return counts;
+  }
+
+  function update(source, containers, criteria, message) {
+    filters = criteria;
+    choices = containers;
+    // Filter the same ordered snapshot on each keystroke.
+    if (source !== rows) {
+      rows = source;
+      sort();
+    }
+    empty.textContent = message || (filters.domains.length && !filters.search.trim()
+      ? "No entries visible. Use Clear sites… to clear saved storage and IndexedDB."
+      : "No matching entries. Try changing the filters.");
+    return showResults();
   }
 
   return { update, clearActive, resetSelection };

@@ -1,4 +1,4 @@
-import { DATA_TYPES, filterEntries, matchesSite, parseDomains, siteTargets } from "../domain/site-data.js";
+import { DATA_TYPES, matchesSite, parseDomains, siteTargets } from "../domain/site-data.js";
 import {
   assertLiveStores, clearSites, deleteEntries, prepareDeletion, readSiteData, saveEntry,
 } from "../utils/site-data.js";
@@ -85,7 +85,7 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
   }
 
   function applyFilters() {
-    const { visible, counts } = filterEntries(data.entries, filters);
+    const counts = table.update(data.entries, choices, filters);
     const issues = data.unavailable.filter((site) => matchesSite(site, filters) &&
       (!filters.types.length || (site.type ? filters.types.includes(site.type) :
         filters.types.some((type) => type !== "cookie"))));
@@ -101,8 +101,6 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
     clear.title = !filters.domains.length ? "Select one or more domains first." :
       filters.search.trim() ? "Clear the search first. Site cleanup applies to entire domains." :
         "Choose what to clear for the selected domains and containers.";
-    table.update(visible, choices, !visible.length && filters.domains.length && !filters.search.trim()
-      ? "No entries visible. Use Clear sites… to clear saved storage and IndexedDB." : "");
   }
 
   function changeFilters(change) {
@@ -175,7 +173,7 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
 
   async function load() {
     notify();
-    table.update([], choices, "Loading site data…");
+    table.update([], choices, filters, "Loading site data…");
     unavailable.hidden = true;
     try {
       const containers = await browser.contextualIdentities.query({});
@@ -201,7 +199,7 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
     } catch {
       if (signal.aborted) return;
       data = null;
-      table.update([], choices, "The requested data is unavailable. Refresh or reset filters to show all sites.");
+      table.update([], choices, filters, "The requested data is unavailable. Refresh or reset filters to show all sites.");
       clear.disabled = true;
       view.querySelector("#site-stores").replaceChildren();
       view.querySelector("#site-domains").replaceChildren();

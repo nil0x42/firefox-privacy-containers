@@ -125,19 +125,25 @@ test("global and shift selection span pages, survive sorting and drop hidden row
   click('[data-sort="name"]');
   assert.equal(q("[aria-sort]").getAttribute("aria-sort"), "descending");
   assert.equal(q(".site-name").textContent, "key105");
-  assert.equal(all(".is-selected").length, 4);
+  assert.equal(all("tbody input:checked").length, 4);
   click("#site-all");
   assert.match(q("#site-count").textContent, /105 selected/);
   assert.ok(q("#site-clear").hidden);
   input(q("#site-search"), "key10");
   assert.match(q("#site-count").textContent, /7 selected of 7/);
+  assert.equal(q(".site-name").textContent, "key105");
+  assert.equal(all(".site-name").at(-1).textContent, "key10");
   input(q("#site-search"), "");
   assert.match(q("#site-count").textContent, /7 selected of 105/);
   click("#site-deselect");
   assert.ok(q("#site-delete").hidden);
   click("#site-all");
   click("#site-all");
-  assert.equal(all(".is-selected").length, 0);
+  assert.equal(all("tbody input:checked").length, 0);
+  const cells = all("tbody td:first-child");
+  cells[0].click();
+  cells[3].dispatchEvent(new window.MouseEvent("click", { bubbles: true, shiftKey: true }));
+  assert.equal(all("tbody input:checked").length, 4);
 });
 
 test("page reads start alongside cookie queries and stop when leaving Site Data", async (t) => {

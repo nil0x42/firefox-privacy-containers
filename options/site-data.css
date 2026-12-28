@@ -237,7 +237,7 @@
       background: color-mix(in srgb, var(--brand) 6%, var(--surface));
     }
 
-    &.is-selected {
+    &:has(input:checked) {
       background: color-mix(in srgb, var(--brand) 11%, var(--surface));
     }
 

@@ -8,12 +8,12 @@ test("creates SVG icons without accepting other markup roots", () => {
   const { document } = dom.window;
 
   try {
-    const icon = createSvgIcon(
-      '<svg viewBox="0 0 1 1"><path d="M0 0h1v1z"/></svg>',
-      document,
-    );
+    const markup = '<svg viewBox="0 0 1 1"><path d="M0 0h1v1z"/></svg>';
+    const icon = createSvgIcon(markup, document);
     assert.strictEqual(icon.localName, "svg");
     assert.strictEqual(icon.namespaceURI, "http://www.w3.org/2000/svg");
+    icon.firstElementChild.remove();
+    assert.equal(createSvgIcon(markup, document).firstElementChild.localName, "path");
 
     const target = document.getElementById("target");
     setSvgIcon(target, '<svg viewBox="0 0 1 1"></svg>');
