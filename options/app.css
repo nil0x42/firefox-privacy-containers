@@ -2238,9 +2238,10 @@ button.firefox-pref-copy-button {
   pointer-events: none;
 }
 
-.status-shell {
-  display: none;
-  gap: 0;
+.status-shell:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
   min-width: 0;
   padding: 0.44rem 0.5rem 0.44rem 0.58rem;
   border: 1px solid var(--border);
@@ -2251,24 +2252,6 @@ button.firefox-pref-copy-button {
     0 18px 38px color-mix(in srgb, var(--text) 12%, transparent);
   backdrop-filter: blur(10px);
   pointer-events: auto;
-}
-
-.status-shell.visible {
-  display: grid;
-}
-
-.status-shell-top {
-  display: flex;
-  align-items: center;
-  gap: 0.42rem;
-  min-width: 0;
-}
-
-.status-shell-actions {
-  display: flex;
-  justify-content: flex-start;
-  align-items: center;
-  flex: 0 0 auto;
 }
 
 #status {
@@ -2282,15 +2265,6 @@ button.firefox-pref-copy-button {
   box-shadow: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-}
-
-#status.error,
-#status.ok,
-.status-shell.has-action #status {
-  padding: 0.08rem 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
   user-select: text;
 }
 
@@ -2318,12 +2292,8 @@ button.firefox-pref-copy-button {
   line-height: 1;
 }
 
-.status-shell.has-action {
-  display: grid;
-}
-
 #refresh-config {
-  justify-self: start;
+  flex: 0 0 auto;
   min-height: 1.8rem;
   padding: 0.3rem 0.62rem;
   box-shadow: none;

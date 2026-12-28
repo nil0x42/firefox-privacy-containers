@@ -15,9 +15,6 @@ export function createOptionsState() {
     savePromise: null,
     dirty: false,
     containerReorderInFlight: false,
-    dismissedStatusSignature: "",
-    lastStatusSignature: "",
-    statusIsError: false,
   };
 }
 

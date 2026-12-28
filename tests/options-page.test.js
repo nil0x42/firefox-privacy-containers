@@ -482,6 +482,32 @@ test("initializes the options page from Firefox-owned state", async () => {
     const proxies = documentValue.querySelectorAll(".proxy-card");
     assert.equal(proxies.length, 3);
     assert.equal(documentValue.activeElement, proxies[2].querySelector(".card-title-input"));
+
+    runtime.sendMessage = async (message) => message.type === "config:save"
+      ? { ok: false, error: { code: "CONFIG_CONFLICT", message: "Newer revision" } }
+      : sendMessage(message);
+    await documentValue.querySelector(".header-primary-action").onclick();
+    const notification = documentValue.getElementById("status-shell");
+    const refresh = documentValue.getElementById("refresh-config");
+    assert.equal(notification.hidden, false);
+    assert.match(notification.textContent, /changed elsewhere/);
+    assert.equal(refresh.hidden, false);
+    documentValue.getElementById("dismiss-status").click();
+    assert.ok(notification.hidden);
+    await documentValue.querySelector(".header-primary-action").onclick();
+    assert.equal(notification.hidden, false, "another blocked edit reveals the recovery action");
+    runtime.sendMessage = async () => ({ ok: false });
+    let confirmations = 0;
+    dom.window.confirm = () => { confirmations++; return true; };
+    await refresh.onclick();
+    assert.equal(refresh.hidden, false);
+    assert.match(notification.textContent, /try again/);
+    runtime.sendMessage = sendMessage;
+    await refresh.onclick();
+    assert.equal(confirmations, 2, "failed reload kept the draft");
+    assert.equal(refresh.hidden, true);
+    assert.match(notification.textContent, /Latest configuration loaded/);
+    assert.equal(documentValue.querySelectorAll(".proxy-card").length, 3);
   } finally {
     dom.window.close();
     delete globalThis.browser;

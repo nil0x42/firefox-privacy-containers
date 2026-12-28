@@ -204,78 +204,20 @@ function bindOptionsReferenceLink(link, target) {
   };
 }
 
-function getStatusSignature(message, isError, hasAction) {
-  const text = typeof message === "string" ? message.trim() : "";
-  if (!text) {
-    return "";
-  }
-
-  return `${isError ? "error" : "ok"}:${hasAction ? "action" : "plain"}:${text}`;
-}
-
-function setStatus(message, isError) {
-  const status = document.getElementById("status");
-  const nextMessage = message || "";
-  const hasAction = Boolean(state.saveBlockedReason);
-  state.statusIsError = Boolean(nextMessage) && Boolean(isError);
-  const signature = getStatusSignature(
-    nextMessage,
-    state.statusIsError,
-    hasAction,
-  );
-
-  if (!signature) {
-    state.lastStatusSignature = "";
-    state.dismissedStatusSignature = "";
-  } else if (signature !== state.lastStatusSignature) {
-    state.lastStatusSignature = signature;
-    state.dismissedStatusSignature = "";
-  } else {
-    state.lastStatusSignature = signature;
-  }
-
-  status.textContent = nextMessage;
-  status.className = state.statusIsError ? "error" : nextMessage ? "ok" : "";
-  syncStatusShell();
-}
-
-function clearStatus() {
-  if (state.saveBlockedReason) {
-    setStatus(state.saveBlockedReason, true);
-    return;
-  }
-
-  setStatus("", false);
-}
-
-function syncStatusShell() {
+function setStatus(message = "", isError = false) {
   const shell = document.getElementById("status-shell");
-  const actions = document.getElementById("status-actions");
   const status = document.getElementById("status");
-  const refreshButton = document.getElementById("refresh-config");
-  const dismissButton = document.getElementById("dismiss-status");
-  if (!shell || !actions || !status || !refreshButton || !dismissButton) {
-    return;
+  const conflict = Boolean(state.saveBlockedReason);
+  const text = state.saveBlockedReason || message;
+  const kind = !text ? "" : isError || conflict ? "error" : "ok";
+  document.getElementById("refresh-config").hidden = !conflict;
+  if (status.textContent !== text || status.className !== kind) {
+    status.textContent = text;
+    status.className = kind;
+    shell.hidden = !text;
   }
-
-  const hasAction = Boolean(state.saveBlockedReason);
-  const hasMessage = Boolean(status.textContent);
-  const signature = getStatusSignature(
-    status.textContent,
-    state.statusIsError,
-    hasAction,
-  );
-  const isDismissed =
-    Boolean(signature) && signature === state.dismissedStatusSignature;
-  const isVisible = Boolean(signature) && !isDismissed;
-
-  shell.classList.toggle("visible", isVisible);
-  shell.classList.toggle("has-action", hasAction);
-  shell.hidden = !isVisible;
-  actions.hidden = !hasAction;
-  refreshButton.hidden = !hasAction;
-  refreshButton.disabled = Boolean(state.savePromise);
-  dismissButton.hidden = !hasMessage;
+  // Bring the recovery action back if a later edit still cannot be saved.
+  if (conflict) shell.hidden = false;
 }
 
 function setConfigReloadBlockedStatus() {
@@ -303,7 +245,7 @@ const {
 
 function createButton(label, handler, className) {
   return actionButton(label, async (event) => {
-    clearStatus();
+    setStatus("");
 
     try {
       await handler(event);
@@ -1002,8 +944,12 @@ async function createHostRuleAndFocus() {
   });
 }
 
-async function refreshState() {
+async function refreshState({ discardChanges = false } = {}) {
   const { containers, commands, ...bundle } = await getOptionsSnapshot();
+  if (discardChanges) {
+    discardPendingIdentitySaves();
+    discardPendingConfigDraft();
+  }
   syncDraftWithPersistedBundle(bundle);
   state.containers = containers;
   state.commands = commands;
@@ -1097,9 +1043,8 @@ async function reloadPersistedState() {
     return false;
   }
 
-  discardPendingIdentitySaves();
-  discardPendingConfigDraft();
-  await refreshOptions();
+  await refreshState({ discardChanges: true });
+  await render();
   setStatus("Latest configuration loaded.", false);
   return true;
 }
@@ -2087,7 +2032,6 @@ function renderShell() {
   renderTabNav();
   renderHeaderPrimaryAction();
   renderHeaderTools();
-  syncStatusShell();
 }
 
 async function renderActiveTabContent(target, initialContainers) {
@@ -2174,16 +2118,13 @@ function bindEvents() {
   });
 
   document.getElementById("dismiss-status").onclick = () => {
-    if (!state.lastStatusSignature) {
-      return;
-    }
-
-    state.dismissedStatusSignature = state.lastStatusSignature;
-    syncStatusShell();
+    document.getElementById("status-shell").hidden = true;
   };
-  document.getElementById("refresh-config").onclick = () => {
-    reloadPersistedState().catch((error) => setStatus(error.message, true));
-  };
+  document.getElementById("refresh-config").onclick = () =>
+    reloadPersistedState().catch(() => {
+      state.saveBlockedReason = "Could not reload the configuration. Click Refresh to try again.";
+      setStatus(state.saveBlockedReason, true);
+    });
   document.getElementById("config-import-input").onchange = (event) => {
     const input = event.currentTarget;
     const file = input.files && input.files[0];
