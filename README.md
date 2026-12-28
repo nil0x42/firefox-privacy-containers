@@ -1,8 +1,13 @@
 # Privacy Containers
 
-Use two accounts on the same site side by side in Firefox. Route one
-container through a proxy while the other connects directly, or clear a
-site's data in one container without signing out of the other.
+**Give each Firefox Container its own proxy, headers, site rules, and shortcuts.**
+
+Firefox Containers keep cookies and logins separate, so you can use several
+accounts on the same website side by side. Send work tabs through your
+company proxy while personal tabs connect directly.
+
+Compare the admin and customer views of your store in one window. Clear
+the customer's cookies and storage without signing out of the admin account.
 
 **[Install Privacy Containers for Firefox](https://addons.mozilla.org/addon/privacy-containers/)**
 
@@ -13,42 +18,32 @@ site's data in one container without signing out of the other.
 - **Choose its connection.** Connect directly or assign a reusable HTTP,
   HTTPS, or SOCKS proxy. Configure remote DNS, HTTP/HTTPS proxy authentication,
   and bypass rules when needed.
-- **Customize its requests.** Add headers globally or per container, including
-  the PwnFox-compatible `X-PwnFox-Color` header.
-- **Keep sites in the intended containers.** Use Host Rules to allow or block
-  sites by container. For example, restrict a client's target hosts to its
-  test containers. If a link is blocked, reopen it in an allowed container.
-- **Reach the right session from the keyboard.** Give containers shortcuts
-  to open new tabs or reopen the current tab in them. Configure shortcuts
-  to switch, move, and pin tabs too.
+- **Customize requests.** Set headers globally or per container, including
+  `X-PwnFox-Color` for PwnFox.
+- **Keep sites in the right containers.** Use Host Rules to limit your
+  intranet to the Work container. Reopen blocked links in an allowed container.
+- **Reach the right session from the keyboard.** Open or reopen a tab in
+  a chosen container. Set shortcuts to switch, move, or pin tabs too.
 - **Reuse your setup.** Export and import settings as JSON.
 
 ![Host Rules restricting target sites to selected containers](.github/images/host-rules-configuration.png)
 
-## Check the current page and manage site data
+## Check the current page and act on it
 
-The toolbar popup shows the current container, route, matching Host Rule,
-cookie count, and custom headers. Follow a link to its settings, restore
-paste or text selection, or re-enable disabled fields.
+See the current tab's container, main-page route, matching Host Rule, cookie
+count, and effective custom headers in the toolbar popup. Follow linked
+names to open the relevant settings.
+
+- Choose **Manage site data** to start with the current site and container.
+- Restore blocked paste or text selection.
+- Re-enable disabled form fields.
 
 ![Toolbar popup with the Manage site data link](.github/images/toolbar-popup.png)
 
-Choose **Manage site data** to start with the current site and container.
-Open **Site Data** in settings to start with all containers, including
-Default. Paste several domains, pick data types, then select individual
-rows or all matching entries across pages.
+In **Site Data**, edit a cookie or storage value. To clear several sites
+at once, choose the containers, paste the domains, and select what to remove.
 
 ![Site Data showing value previews in two containers and the full value of a local storage key](.github/images/site-data.png)
-
-Create or edit cookies and storage keys one at a time. Open pages expose
-local storage and per-tab session storage. Secure pages also let you delete
-named caches from Cache Storage.
-
-For closed sites, enter the domains and choose **Clear sites…**. Grant the
-optional permission to clear local and session storage together or remove
-all IndexedDB databases for the listed hosts and containers. Before
-[Firefox 146](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/146),
-keep tabs open to clear their session storage.
 
 ## Get started
 
@@ -58,12 +53,11 @@ keep tabs open to clear their session storage.
    it on a direct connection.
 4. Open a tab in that container. Its route applies immediately.
 
-Add headers, Host Rules, and container shortcuts from the same page as needed.
-
 ## Privacy
 
 No account, telemetry, cloud service, or remotely loaded code. Settings stay
-in Firefox unless you export them. Exports never include site data.
+in Firefox unless you export them. Exports exclude cookies and site storage.
+Keep them private if they contain proxy passwords or custom headers.
 
 ## Requirements and license
 
