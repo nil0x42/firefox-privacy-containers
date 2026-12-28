@@ -19,7 +19,7 @@ export function createOptionsState() {
     pendingRemoteBundle: null,
     pendingSaveMessage: "Saved.",
     persistedConfig: Shared.clone(defaultConfig),
-    persistedMeta: Shared.createConfigBundle(defaultConfig, {}).meta,
+    persistedMeta: Shared.createConfigMeta(),
     saveBlockedReason: "",
     draftVersion: 0,
     dirty: false,
@@ -50,9 +50,8 @@ export function createConfigDraftController({
   timerApi,
 }) {
   function setPersistedBundle(bundle) {
-    const normalizedBundle = Shared.normalizeConfigBundle(bundle);
-    state.persistedConfig = normalizedBundle.config;
-    state.persistedMeta = normalizedBundle.meta;
+    state.persistedConfig = bundle.config;
+    state.persistedMeta = bundle.meta;
   }
 
   function syncDraftWithPersistedBundle(bundle) {

@@ -37,10 +37,6 @@ export function createBackgroundApp(deps = {}) {
   const sharedApi = deps.Shared || Shared;
   const state = createBackgroundState(sharedApi);
 
-  function markRoutingReady() {
-    state.routingReady = true;
-  }
-
   const tabIndex = createTabIndex({ Shared: sharedApi, state });
   const containerCache = createContainerCache({
     browser: browserApi,
@@ -54,17 +50,22 @@ export function createBackgroundApp(deps = {}) {
     browser: browserApi,
     tabIndex,
   });
+  const badges = createBadgeManager({
+    Shared: sharedApi,
+    browser: browserApi,
+    state,
+    tabIndex,
+  });
   const runtimeManager = createRuntimeManager({
     Shared: sharedApi,
     state,
-    onRoutingReady: markRoutingReady,
+    badges,
   });
-  let lifecycle = null;
   const configService = createConfigService({
     Shared: sharedApi,
     browser: browserApi,
     writerId: BACKGROUND_WRITER_ID,
-    prepareChange: (bundle) => lifecycle.prepareConfigChange(bundle),
+    prepareChange: runtimeManager.prepareConfigChange,
   });
   const blockedPageStore = createBlockedPageStore({
     Shared: sharedApi,
@@ -83,19 +84,13 @@ export function createBackgroundApp(deps = {}) {
     waitForRoutingReady: () =>
       lifecycle.initialize().then(() => state.routingReady),
   });
-  const badges = createBadgeManager({
-    Shared: sharedApi,
-    browser: browserApi,
-    state,
-    tabIndex,
-  });
   const shortcuts = createShortcutManager({
     browser: browserApi,
     containerCache,
     state,
     tabActions,
   });
-  lifecycle = createLifecycleController({
+  const lifecycle = createLifecycleController({
     Shared: sharedApi,
     badges,
     browser: browserApi,
@@ -142,7 +137,6 @@ export function createBackgroundApp(deps = {}) {
     enforceHostRules: requestHandlers.enforceHostRules,
     getBlockedPageContextPayload: blockedPageStore.getBlockedPageContextPayload,
     getBlockedPageEntry: blockedPageStore.getBlockedPageEntry,
-    handleConfigChanged: lifecycle.handleConfigChanged,
     handleRuntimeMessage: events.handleRuntimeMessage,
     initialize,
     openBlockedUrlInContainer: blockedPageStore.openBlockedUrlInContainer,

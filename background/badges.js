@@ -7,19 +7,10 @@ export function createBadgeManager(deps) {
     } = deps;
     const action = browser.action;
 
-    function getBadgeTextForCookieStoreId(cookieStoreId) {
-      const effectiveCookieStoreId = Shared.getEffectiveCookieStoreId(cookieStoreId);
-      if (
-        state.runtime.proxyRuntime.invalidAssignmentByContainerId[
-          effectiveCookieStoreId
-        ]
-      ) {
-        return "!";
-      }
-
-      return state.runtime.proxyRuntime.planByContainerId[effectiveCookieStoreId]
-        ? "P"
-        : "";
+    function getBadgeTextForCookieStoreId(cookieStoreId, runtime = state.runtime.proxyRuntime) {
+      const id = Shared.getEffectiveCookieStoreId(cookieStoreId);
+      if (runtime.invalidAssignmentByContainerId[id]) return "!";
+      return runtime.planByContainerId[id] ? "P" : "";
     }
 
     async function setBadgeText(tabId, text) {
@@ -71,31 +62,28 @@ export function createBadgeManager(deps) {
       await Promise.all(badgeUpdates);
     }
 
+    function updateChangedBadges(previous) {
+      const next = state.runtime.proxyRuntime;
+      const ids = new Set([
+        ...previous.proxiedContainerIds,
+        ...previous.blockedContainerIds,
+        ...next.proxiedContainerIds,
+        ...next.blockedContainerIds,
+      ]);
+      return updateBadgesForContainers([...ids].filter((id) =>
+        getBadgeTextForCookieStoreId(id, previous) !== getBadgeTextForCookieStoreId(id, next),
+      ));
+    }
+
     async function updateBadgesForContainers(containerIds) {
-      const relevantContainerIds = new Set();
-      for (const cookieStoreId of containerIds || []) {
-        const effectiveCookieStoreId = Shared.getEffectiveCookieStoreId(cookieStoreId);
-        if (effectiveCookieStoreId) {
-          relevantContainerIds.add(effectiveCookieStoreId);
-        }
-      }
-      if (!relevantContainerIds.size) {
-        return;
-      }
-
       const badgeUpdates = [];
-
-      relevantContainerIds.forEach((cookieStoreId) => {
+      for (const cookieStoreId of containerIds) {
         const trackedTabIds =
           tabIndex.getTrackedTabIdsForCookieStoreId(cookieStoreId);
-        if (!trackedTabIds) {
-          return;
-        }
-
-        trackedTabIds.forEach((tabId) => {
+        for (const tabId of trackedTabIds || []) {
           badgeUpdates.push(setTrackedBadgeText(tabId, cookieStoreId));
-        });
-      });
+        }
+      }
 
       await Promise.all(badgeUpdates);
     }
@@ -103,6 +91,7 @@ export function createBadgeManager(deps) {
     return {
       getBadgeTextForCookieStoreId,
       updateAllBadges,
+      updateChangedBadges,
       updateBadgeForTab,
       updateBadgesForContainers,
     };

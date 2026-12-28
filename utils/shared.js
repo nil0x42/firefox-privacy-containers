@@ -1739,21 +1739,19 @@ import {
     };
   }
 
-  function createConfigBundle(config, meta) {
-    const normalizedConfig = normalizeConfig(config);
-    const sourceMeta = isRecord(meta) ? meta : {};
-
+  function createConfigMeta(meta) {
     return {
-      meta: {
-        schemaVersion: CONFIG_SCHEMA_VERSION,
-        revision: Number.isInteger(sourceMeta.revision) && sourceMeta.revision >= 0
-          ? sourceMeta.revision
-          : 0,
-        updatedAt: normalizeText(sourceMeta.updatedAt) || "",
-        writer: normalizeText(sourceMeta.writer),
-      },
-      config: normalizedConfig,
+      schemaVersion: CONFIG_SCHEMA_VERSION,
+      revision: Number.isInteger(meta?.revision) && meta.revision >= 0
+        ? meta.revision
+        : 0,
+      updatedAt: normalizeText(meta?.updatedAt),
+      writer: normalizeText(meta?.writer),
     };
+  }
+
+  function createConfigBundle(config, meta) {
+    return { meta: createConfigMeta(meta), config: normalizeConfig(config) };
   }
 
   function isConfigBundle(value) {
@@ -1841,6 +1839,7 @@ import {
     compileProxyRuntime,
     compileRuntime,
     createConfigBundle,
+    createConfigMeta,
     createDefaultConfig,
     createDefaultContainerSetting,
     createDefaultProxyBypass,

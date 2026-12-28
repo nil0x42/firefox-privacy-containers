@@ -25,9 +25,11 @@ export function createConfigService({
     }
 
     change.commit();
-    await Promise.resolve(change.reconcile()).catch((error) => {
+    try {
+      await change.reconcile();
+    } catch (error) {
       console.error("Failed to reconcile committed configuration", error);
-    });
+    }
     return bundle;
   }
 
@@ -87,19 +89,10 @@ export function createConfigService({
     return currentBundle || initialize();
   }
 
-  async function save(expectedRevision, config) {
+  async function update(getNextConfig) {
     await initialize();
-    return enqueue(async () => {
-      if (currentBundle.meta.revision !== expectedRevision) {
-        const error = new Error(
-          `Config revision mismatch: expected ${expectedRevision}, got ${currentBundle.meta.revision}`,
-        );
-        error.code = "CONFIG_CONFLICT";
-        error.bundle = currentBundle;
-        throw error;
-      }
-
-      const validation = Shared.validateConfig(config);
+    return enqueue(() => {
+      const validation = Shared.validateConfig(getNextConfig(currentBundle));
       if (!validation.valid) {
         const error = new Error(validation.errors.join("\n"));
         error.code = "CONFIG_INVALID";
@@ -107,33 +100,33 @@ export function createConfigService({
         throw error;
       }
 
-      const bundle = Shared.createConfigBundle(validation.config, {
-        revision: currentBundle.meta.revision + 1,
-        updatedAt: new Date().toISOString(),
-        writer: writerId,
+      return commitBundle({
+        config: validation.config,
+        meta: Shared.createConfigMeta({
+          revision: currentBundle.meta.revision + 1,
+          updatedAt: new Date().toISOString(),
+          writer: writerId,
+        }),
       });
-      return commitBundle(bundle);
     });
   }
 
-  async function mutate(mutator) {
-    await initialize();
-    return enqueue(async () => {
-      const config = mutator(Shared.clone(currentBundle.config));
-      const validation = Shared.validateConfig(config);
-      if (!validation.valid) {
-        const error = new Error(validation.errors.join("\n"));
-        error.code = "CONFIG_INVALID";
-        error.validationErrors = validation.errors;
+  function save(expectedRevision, config) {
+    return update((bundle) => {
+      if (bundle.meta.revision !== expectedRevision) {
+        const error = new Error(
+          `Config revision mismatch: expected ${expectedRevision}, got ${bundle.meta.revision}`,
+        );
+        error.code = "CONFIG_CONFLICT";
+        error.bundle = bundle;
         throw error;
       }
-      const bundle = Shared.createConfigBundle(validation.config, {
-        revision: currentBundle.meta.revision + 1,
-        updatedAt: new Date().toISOString(),
-        writer: writerId,
-      });
-      return commitBundle(bundle);
+      return config;
     });
+  }
+
+  function mutate(mutator) {
+    return update((bundle) => mutator(Shared.clone(bundle.config)));
   }
 
   return { getBundle, initialize, mutate, save };

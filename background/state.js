@@ -9,10 +9,10 @@ export function createEmptyRequestContextCacheSlot() {
   }
 
 export function createBackgroundState(Shared) {
+    const config = Shared.createDefaultConfig();
     return {
       badgeTextByTabId: new Map(),
-      config: Shared.createDefaultConfig(),
-      configMeta: Shared.createConfigBundle(Shared.createDefaultConfig(), {}).meta,
+      config,
       tabCookieStoreIdByTabId: new Map(),
       tabIdsByCookieStoreId: new Map(),
       containers: [],
@@ -21,6 +21,6 @@ export function createBackgroundState(Shared) {
       requestContextCachePrimary: createEmptyRequestContextCacheSlot(),
       requestContextCacheSecondary: createEmptyRequestContextCacheSlot(),
       routingReady: false,
-      runtime: Shared.compileRuntime(Shared.createDefaultConfig(), []),
+      runtime: Shared.compileRuntime(config, []),
     };
   }

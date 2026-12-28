@@ -18,29 +18,6 @@ export function createLifecycleController(deps) {
       return tabs;
     }
 
-    async function mutateConfig(mutator) {
-      const savedBundle = await configService.mutate(mutator);
-      return savedBundle.config;
-    }
-
-    function haveBadgeAssignmentsChanged(previousProxyRuntime, nextProxyRuntime) {
-      const previousIds = [
-        ...((previousProxyRuntime && previousProxyRuntime.proxiedContainerIds) || []),
-        ...((previousProxyRuntime && previousProxyRuntime.blockedContainerIds) || []),
-      ];
-      const nextIds = [
-        ...((nextProxyRuntime && nextProxyRuntime.proxiedContainerIds) || []),
-        ...((nextProxyRuntime && nextProxyRuntime.blockedContainerIds) || []),
-      ];
-
-      if (previousIds.length !== nextIds.length) {
-        return true;
-      }
-
-      const nextSet = new Set(nextIds);
-      return previousIds.some((cookieStoreId) => !nextSet.has(cookieStoreId));
-    }
-
     function haveContainerSlotsChanged(previousSlotIds, nextSlotIds) {
       if (previousSlotIds.length !== nextSlotIds.length) {
         return true;
@@ -68,67 +45,10 @@ export function createLifecycleController(deps) {
       return Boolean(setting && setting.pwnFoxColorEnabled);
     }
 
-    function prepareConfigChange(newConfig) {
-      const nextBundle = Shared.normalizeConfigBundle(newConfig);
-      if (nextBundle.meta.revision <= state.configMeta.revision) {
-        return null;
-      }
-
-      const previousConfig = state.config;
-      const previousProxyRuntime = state.runtime.proxyRuntime;
-      const parts = runtimeManager.getConfigRuntimePartsToRefresh(
-        previousConfig,
-        nextBundle.config,
-      );
-      const nextRuntime = runtimeManager.compileRuntimeParts(
-        nextBundle.config,
-        parts,
-      );
-      const shouldUpdateBadges =
-        parts.includes("proxy") &&
-        haveBadgeAssignmentsChanged(
-          previousProxyRuntime,
-          nextRuntime.proxyRuntime,
-        );
-      const changedContainerIds = shouldUpdateBadges
-        ? new Set([
-            ...(previousProxyRuntime.proxiedContainerIds || []),
-            ...(previousProxyRuntime.blockedContainerIds || []),
-            ...(nextRuntime.proxyRuntime.proxiedContainerIds || []),
-            ...(nextRuntime.proxyRuntime.blockedContainerIds || []),
-          ])
-        : null;
-
-      return {
-        commit() {
-          runtimeManager.commitConfigBundle(nextBundle, nextRuntime);
-        },
-        async reconcile() {
-          if (changedContainerIds) {
-            await badges.updateBadgesForContainers(changedContainerIds);
-          }
-        },
-      };
-    }
-
-    async function handleConfigChanged(newConfig) {
-      const change = prepareConfigChange(newConfig);
-      if (!change) {
-        return;
-      }
-
-      change.commit();
-      await change.reconcile();
-    }
-
     async function handleContainerCacheChanged(previousSlotIds, options) {
-      const parts = new Set(["shortcuts"]);
-
-      if (!options || options.rebuildHeaders !== false) {
-        parts.add("headers");
-      }
-
-      runtimeManager.refreshRuntimeParts(Array.from(parts));
+      const parts = ["shortcuts"];
+      if (options?.rebuildHeaders !== false) parts.push("headers");
+      runtimeManager.refreshRuntimeParts(parts);
       const nextSlotIds = state.runtime.shortcutRuntime.containerIdBySlot;
 
       if (
@@ -139,14 +59,14 @@ export function createLifecycleController(deps) {
       }
     }
 
-    async function cleanupRemovedContainer(cookieStoreId) {
+    async function handleContainerRemoved(cookieStoreId) {
       const previousSlotIds =
         state.runtime.shortcutRuntime.containerIdBySlot.slice();
       const hadSetting = Boolean(state.config.containerSettings[cookieStoreId]);
       containerCache.removeContainerFromCache(cookieStoreId);
 
       if (hadSetting) {
-        await mutateConfig(
+        await configService.mutate(
           (config) => Shared.cleanupRemovedContainer(config, cookieStoreId),
         );
       }
@@ -206,12 +126,8 @@ export function createLifecycleController(deps) {
       });
     }
 
-    async function handleContainerRemoved(cookieStoreId) {
-      await cleanupRemovedContainer(cookieStoreId);
-    }
-
     async function initializeOnce() {
-      runtimeManager.applyConfigBundle(await configService.initialize());
+      state.config = (await configService.getBundle()).config;
       await Promise.all([containerCache.refreshContainerCache(), refreshTabCache()]);
       runtimeManager.rebuildRuntime();
     }
@@ -235,14 +151,11 @@ export function createLifecycleController(deps) {
     }
 
     return {
-      handleConfigChanged,
       handleContainerCreated,
       handleContainerRemoved,
       handleContainerUpdated,
       handleContainersChangedMessage,
       initialize,
-      mutateConfig,
-      prepareConfigChange,
       reconcileBrowserState,
     };
   }

@@ -1,131 +1,75 @@
-export function createRuntimeManager(deps) {
-    const { state, Shared, onRoutingReady = () => undefined } = deps;
+// Both configurations come from the config service and are already normalized.
+function changedParts(previous, next) {
+  const differs = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
+  let proxy = differs(previous.proxies, next.proxies);
+  let headers = differs(previous.globalHeaders, next.globalHeaders);
+  const ids = new Set([
+    ...Object.keys(previous.containerSettings),
+    ...Object.keys(next.containerSettings),
+  ]);
 
-    function sortEntriesByKey(entries) {
-      return entries
-        .slice()
-        .sort(([leftKey], [rightKey]) => leftKey.localeCompare(rightKey));
+  for (const id of ids) {
+    const before = previous.containerSettings[id];
+    const after = next.containerSettings[id];
+    proxy ||= (before?.proxyId || "") !== (after?.proxyId || "");
+    headers ||= Boolean(before?.pwnFoxColorEnabled) !== Boolean(after?.pwnFoxColorEnabled)
+      || differs(before?.headers || [], after?.headers || []);
+    if (proxy && headers) break;
+  }
+
+  const parts = [];
+  if (proxy) parts.push("proxy");
+  if (headers) parts.push("headers");
+  if (differs(previous.hostRules, next.hostRules)) parts.push("hostRules");
+  return parts;
+}
+
+export function createRuntimeManager({ state, Shared, badges }) {
+  function compileRuntimeParts(config, parts) {
+    const runtime = {};
+
+    if (parts.includes("proxy")) {
+      runtime.proxyRuntime = Shared.compileProxyRuntime(config);
     }
-
-    function buildProxyRuntimeConfigSignature(normalizedConfig) {
-      return JSON.stringify({
-        proxies: normalizedConfig.proxies,
-        assignments: sortEntriesByKey(
-          Object.entries(normalizedConfig.containerSettings)
-            .map(([cookieStoreId, setting]) => [cookieStoreId, setting.proxyId || ""])
-            .filter(([, proxyId]) => Boolean(proxyId)),
-        ),
-      });
+    if (parts.includes("headers")) {
+      runtime.headerRuntime = Shared.compileHeaderRuntime(config, state.containers);
     }
-
-    function buildHeaderRuntimeConfigSignature(normalizedConfig) {
-      return JSON.stringify({
-        globalHeaders: normalizedConfig.globalHeaders,
-        containerHeaders: sortEntriesByKey(
-          Object.entries(normalizedConfig.containerSettings)
-            .map(([cookieStoreId, setting]) => [
-              cookieStoreId,
-              {
-                headers: setting.headers,
-                pwnFoxColorEnabled: Boolean(setting.pwnFoxColorEnabled),
-              },
-            ])
-            .filter(
-              ([, setting]) =>
-                setting.pwnFoxColorEnabled ||
-                (setting.headers && setting.headers.length > 0),
-            ),
-        ),
-      });
+    if (parts.includes("hostRules")) {
+      runtime.hostRuleRuntime = Shared.compileHostRuleRuntime(config);
     }
-
-    function buildHostRuleRuntimeConfigSignature(normalizedConfig) {
-      return JSON.stringify(normalizedConfig.hostRules);
+    if (parts.includes("shortcuts")) {
+      runtime.shortcutRuntime = Shared.compileShortcutRuntime(state.containers);
     }
+    return runtime;
+  }
 
-    function getConfigRuntimePartsToRefresh(previousConfig, nextConfig) {
-      const previousNormalized = Shared.normalizeConfig(previousConfig);
-      const nextNormalized = Shared.normalizeConfig(nextConfig);
-      const parts = [];
+  function refreshRuntimeParts(parts) {
+    state.runtime = { ...state.runtime, ...compileRuntimeParts(state.config, parts) };
+  }
 
-      if (
-        buildProxyRuntimeConfigSignature(previousNormalized) !==
-        buildProxyRuntimeConfigSignature(nextNormalized)
-      ) {
-        parts.push("proxy");
-      }
+  function rebuildRuntime() {
+    refreshRuntimeParts(["proxy", "headers", "hostRules", "shortcuts"]);
+    state.routingReady = true;
+  }
 
-      if (
-        buildHeaderRuntimeConfigSignature(previousNormalized) !==
-        buildHeaderRuntimeConfigSignature(nextNormalized)
-      ) {
-        parts.push("headers");
-      }
+  function prepareConfigChange(bundle) {
+    const parts = changedParts(state.config, bundle.config);
+    const previous = state.runtime;
+    const updates = compileRuntimeParts(bundle.config, parts);
 
-      if (
-        buildHostRuleRuntimeConfigSignature(previousNormalized) !==
-        buildHostRuleRuntimeConfigSignature(nextNormalized)
-      ) {
-        parts.push("hostRules");
-      }
-
-      return parts;
-    }
-
-    function compileRuntimeParts(config, parts) {
-      const partSet = new Set(Array.isArray(parts) ? parts : [parts]);
-      const nextRuntime = { ...state.runtime };
-
-      if (partSet.has("proxy")) {
-        nextRuntime.proxyRuntime = Shared.compileProxyRuntime(config);
-      }
-
-      if (partSet.has("headers")) {
-        nextRuntime.headerRuntime = Shared.compileHeaderRuntime(
-          config,
-          state.containers,
-        );
-      }
-
-      if (partSet.has("hostRules")) {
-        nextRuntime.hostRuleRuntime = Shared.compileHostRuleRuntime(config);
-      }
-
-      if (partSet.has("shortcuts")) {
-        nextRuntime.shortcutRuntime = Shared.compileShortcutRuntime(
-          state.containers,
-        );
-      }
-
-      return nextRuntime;
-    }
-
-    function refreshRuntimeParts(parts) {
-      state.runtime = compileRuntimeParts(state.config, parts);
-    }
-
-    function rebuildRuntime() {
-      refreshRuntimeParts(["proxy", "headers", "hostRules", "shortcuts"]);
-      onRoutingReady();
-    }
-
-    function applyConfigBundle(bundle) {
-      const normalizedBundle = Shared.normalizeConfigBundle(bundle);
-      state.config = normalizedBundle.config;
-      state.configMeta = normalizedBundle.meta;
-    }
-
-    function commitConfigBundle(bundle, runtime) {
-      applyConfigBundle(bundle);
-      state.runtime = runtime;
-    }
-
+    // Compile before storage is written, then switch config and routing together.
     return {
-      applyConfigBundle,
-      commitConfigBundle,
-      compileRuntimeParts,
-      getConfigRuntimePartsToRefresh,
-      rebuildRuntime,
-      refreshRuntimeParts,
+      commit() {
+        state.config = bundle.config;
+        state.runtime = { ...state.runtime, ...updates };
+      },
+      reconcile() {
+        if (updates.proxyRuntime) {
+          return badges.updateChangedBadges(previous.proxyRuntime);
+        }
+      },
     };
   }
+
+  return { prepareConfigChange, rebuildRuntime, refreshRuntimeParts };
+}

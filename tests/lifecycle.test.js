@@ -20,7 +20,6 @@ test("removing a container does not rebuild configuration runtime twice", async 
   });
   const state = {
     config,
-    configMeta: { revision: 1 },
     runtime: {
       proxyRuntime: {
         blockedContainerIds: [],

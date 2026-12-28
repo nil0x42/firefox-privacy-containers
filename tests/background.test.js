@@ -1460,77 +1460,64 @@ test("updates only tracked tabs for the affected containers without querying tab
   }
 });
 
-test("rebuilds only the affected runtime slices on config changes", async () => {
+test("config saves recompile only the affected routing settings", async () => {
   const ctx = loadBackgroundModule();
-
   try {
-    ctx.background.setContainerCache([
-      {
-        cookieStoreId: "firefox-container-1",
-        name: "Work",
-        color: "blue",
-        iconUrl: "work.svg",
-      },
+    const { state, configService } = ctx.background;
+    const id = "firefox-container-1";
+    ctx.background.setContainerCache([{ cookieStoreId: id, name: "Work", color: "blue" }]);
+    const proxy = { id: "proxy-1", type: "http", host: "127.0.0.1", port: 8080 };
+    const settings = { proxyId: proxy.id };
+    const config = { proxies: [proxy], containerSettings: { [id]: settings } };
+
+    async function checkChanged(...expected) {
+      const before = state.runtime;
+      const { meta } = await configService.getBundle();
+      const saved = await configService.save(meta.revision, config);
+      assert.strictEqual(state.config, saved.config);
+      const changed = Object.keys(before).filter((key) => before[key] !== state.runtime[key]);
+      assert.deepStrictEqual(changed, expected);
+    }
+
+    await checkChanged("proxyRuntime");
+    config.hostRules = [{ id: "r1", patterns: ["example.com"], exceptions: [id] }];
+    await checkChanged("hostRuleRuntime");
+    settings.pwnFoxColorEnabled = true;
+    await checkChanged("headerRuntime");
+    settings.headers = [{ name: "X-Test", value: "1" }];
+    await checkChanged("headerRuntime");
+    delete settings.proxyId;
+    await checkChanged("proxyRuntime");
+    delete config.containerSettings[id];
+    await checkChanged("headerRuntime");
+    await checkChanged();
+  } finally {
+    ctx.cleanup();
+  }
+});
+
+test("badges follow a proxy becoming incomplete, usable again and unassigned", async () => {
+  const ctx = loadBackgroundModule();
+  try {
+    const { configService } = ctx.background;
+    const id = "firefox-container-1";
+    ctx.background.setTrackedTabs([{ id: 1, cookieStoreId: id }]);
+    const proxy = { id: "p", type: "http", host: "127.0.0.1", port: 8080 };
+    const config = { proxies: [proxy], containerSettings: { [id]: { proxyId: "p" } } };
+    await configService.save(0, config);
+    proxy.host = "";
+    await configService.save(1, config);
+    proxy.host = "localhost";
+    await configService.save(2, config);
+    proxy.port = 8081;
+    await configService.save(3, config);
+    await configService.save(4, {});
+    assert.deepStrictEqual(ctx.browserMock.action.badgeTextCalls, [
+      { tabId: 1, text: "P" },
+      { tabId: 1, text: "!" },
+      { tabId: 1, text: "P" },
+      { tabId: 1, text: "" },
     ]);
-    ctx.background.state.config = Shared.normalizeConfig({
-      proxies: [
-        {
-          id: "proxy-1",
-          type: "http",
-          host: "127.0.0.1",
-          port: 8080,
-        },
-      ],
-      globalHeaders: [{ id: "g1", name: "X-Test", value: "1" }],
-      containerSettings: {
-        "firefox-container-1": {
-          proxyId: "proxy-1",
-          pwnFoxColorEnabled: true,
-        },
-      },
-      hostRules: [
-        {
-          id: "rule-1",
-          name: "First",
-          enabled: true,
-          mode: "blacklist",
-          patterns: ["example.com"],
-          exceptions: [],
-        },
-      ],
-    });
-    ctx.background.state.configMeta = { revision: 1, writer: "", updatedAt: "" };
-    ctx.background.rebuildRuntime();
-
-    const proxyRuntime = ctx.background.state.runtime.proxyRuntime;
-    const headerRuntime = ctx.background.state.runtime.headerRuntime;
-    const hostRuleRuntime = ctx.background.state.runtime.hostRuleRuntime;
-
-    await ctx.background.handleConfigChanged(
-      Shared.createConfigBundle(
-        {
-          ...ctx.background.state.config,
-          hostRules: [
-            {
-              id: "rule-1",
-              name: "Updated",
-              enabled: true,
-              mode: "blacklist",
-              patterns: ["example.com"],
-              exceptions: ["firefox-container-1"],
-            },
-          ],
-        },
-        { revision: 2, writer: "test" },
-      ),
-    );
-
-    assert.strictEqual(ctx.background.state.runtime.proxyRuntime, proxyRuntime);
-    assert.strictEqual(ctx.background.state.runtime.headerRuntime, headerRuntime);
-    assert.notStrictEqual(
-      ctx.background.state.runtime.hostRuleRuntime,
-      hostRuleRuntime,
-    );
   } finally {
     ctx.cleanup();
   }

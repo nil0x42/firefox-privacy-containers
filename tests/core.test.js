@@ -2360,7 +2360,6 @@ test("rebuilds selected runtime slices in the extracted runtime manager module",
         },
       ],
     }),
-    configMeta: { revision: 1, writer: "", updatedAt: "" },
     containers: [
       {
         cookieStoreId: "firefox-container-1",
