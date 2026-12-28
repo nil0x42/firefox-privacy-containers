@@ -408,13 +408,10 @@ textarea {
   line-height: 1.2;
 }
 
-main {
-  padding: 0.15rem 1.2rem 1rem;
-}
-
 .tab-layout {
   display: grid;
   gap: 0.9rem;
+  padding: 0.15rem 1.2rem 1rem;
 }
 
 .tab-layout > * {

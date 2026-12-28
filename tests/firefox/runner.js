@@ -204,10 +204,11 @@ try {
 
   await test("options page renders saved settings and navigates sections", async () => {
     const url = browser.runtime.getURL("options/app.html");
-    await createTab(url);
+    const tab = await createTab(url);
+    await browser.tabs.update(tab.id, { active: true });
     const view = await waitFor(() => {
       const candidate = extensionView(url);
-      return candidate?.document.getElementById(`containers:${admin.cookieStoreId}`) && candidate;
+      return candidate?.document.getElementById(`containers:${admin.cookieStoreId}`) && !candidate.document.hidden && candidate;
     }, "options container cards");
     equal([...view.document.querySelectorAll(".card-title-input")].some((input) => input.value === "Test admin"), true, "live container name");
     const card = () => view.document.getElementById(`containers:${admin.cookieStoreId}`);
@@ -229,11 +230,17 @@ try {
       "appearance menu keeps the selected button in place after save");
     query(".identity-trigger").click();
     equal(query(".container-identity-popover"), null, "appearance menu released");
+    card().style.minHeight = "200vh";
+    view.scrollTo(0, 480);
+    equal(view.scrollY > 0, true, "scrolled container list");
     for (const [title, section, selector] of [["Proxies", "proxies", ".proxy-card"], ["Host Rules", "host-rules", ".host-rule-card"]]) {
       const button = [...view.document.querySelectorAll(".tab-button")].find((node) => node.textContent.includes(title));
       equal(Boolean(button), true, `${title} tab`);
-      button.click();
+      button.focus({ preventScroll: true });
+      await button.onclick();
       await waitFor(() => view.document.querySelector(".tab-layout")?.dataset.activeTab === section && view.document.querySelector(selector), `${title} saved settings`);
+      equal(view.document.activeElement, button, "active tab keyboard focus");
+      equal(view.scrollY, 0, "new section starts at the top");
     }
   });
 

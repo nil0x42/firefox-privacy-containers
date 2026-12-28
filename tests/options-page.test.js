@@ -219,7 +219,16 @@ test("initializes the options page from Firefox-owned state", async () => {
     assert.ok(color.classList.contains("selected"));
 
     assert.deepEqual(scannedStores, []);
-    await getTabButton("Site Data").onclick();
+    const siteTab = getTabButton("Site Data");
+    const navigationScrolls = [];
+    dom.window.scrollTo = (position) => navigationScrolls.push(position);
+    dom.window.scrollY = 1200;
+    siteTab.focus();
+    await siteTab.onclick();
+    assert.deepEqual(navigationScrolls, [{ top: 0, behavior: "instant" }]);
+    dom.window.scrollY = 0;
+    assert.equal(documentValue.activeElement, siteTab);
+    assert.equal(siteTab.getAttribute("aria-current"), "page");
     assert.deepEqual(scannedStores, ["firefox-default", "firefox-container-1"]);
     assert.deepEqual(storageValues.optionsUi, { activeTab: "containers" });
     assert.equal(documentValue.querySelector("#site-empty").hidden, false);

@@ -82,26 +82,6 @@ const shortcuts = createShortcutFields(state, setStatus);
 const transfers = createTransferActions({ state, flushPendingChanges, refresh: refreshOptions, setStatus });
 let siteData = null;
 
-function getOptionsAppRoot() {
-  return document.getElementById("app");
-}
-
-function ensureTabLayoutRoot() {
-  const app = getOptionsAppRoot();
-  if (!app) {
-    return null;
-  }
-
-  let layout = app.querySelector(":scope > .tab-layout");
-  if (!layout) {
-    layout = document.createElement("div");
-    layout.className = "tab-layout";
-    app.appendChild(layout);
-  }
-
-  return layout;
-}
-
 function buildTabSummaries(config, containers) {
   function countCards(cards, getStatus) {
     const counts = { activeCount: 0, draftCount: 0 };
@@ -161,18 +141,12 @@ function getOptionsTargetUrl(tabId, targetId = "") {
   return OptionsUi.buildOptionsTargetUrl(browser, tabId, targetId);
 }
 
-function setOptionsLocation(tabId, targetId = "", method = "pushState") {
+function setOptionsLocation(tabId, targetId, method) {
   const hash = OptionsUi.buildOptionsTargetHash(tabId, targetId);
   window.history[method](null, "", hash);
 }
 
-function revealOptionsTarget(target) {
-  if (!highlightCard(target)) {
-    setStatus("The requested configuration item no longer exists.", true);
-  }
-}
-
-async function navigateToOptionsTarget(target, updateLocation = false) {
+async function navigateToOptionsTarget(target, historyMethod) {
   if (state.pendingIdentitySaves.size) await flushPendingIdentitySaves();
   if (siteData) {
     if (target.tabId === "site-data" && !target.targetId) return;
@@ -183,12 +157,12 @@ async function navigateToOptionsTarget(target, updateLocation = false) {
     siteData = null;
   }
   closeAppearance();
-  state.activeTab = target.tabId;
-  if (updateLocation) {
-    setOptionsLocation(target.tabId, target.targetId);
+  if (state.activeTab !== target.tabId && !target.targetId && window.scrollY) {
+    window.scrollTo({ top: 0, behavior: "instant" });
   }
+  state.activeTab = target.tabId;
+  if (historyMethod) setOptionsLocation(target.tabId, target.targetId, historyMethod);
   await Promise.all([render(target), OptionsUi.saveOptionsUi(browser, state)]);
-  if (state.activeTab === target.tabId) revealOptionsTarget(target);
 }
 
 function bindOptionsReferenceLink(link, target) {
@@ -198,7 +172,7 @@ function bindOptionsReferenceLink(link, target) {
     }
 
     event.preventDefault();
-    navigateToOptionsTarget(target, true).catch((error) => {
+    navigateToOptionsTarget(target, "pushState").catch((error) => {
       setStatus(error.message, true);
     });
   };
@@ -799,8 +773,7 @@ async function insertConfigCollectionItem({ collection, item, position, message,
   await commitConfigChange({ ...state.config, [collection]: nextItems }, message);
   if (state.activeTab !== sourceTab) return;
   if (activeTab && activeTab !== sourceTab) {
-    setOptionsLocation(activeTab, "", "replaceState");
-    await navigateToOptionsTarget({ tabId: activeTab, targetId: "" });
+    await navigateToOptionsTarget({ tabId: activeTab, targetId: "" }, "replaceState");
   } else {
     await render();
   }
@@ -1105,24 +1078,28 @@ function renderHeaderPrimaryAction() {
 
 function renderTabNav() {
   const nav = document.getElementById("tab-nav");
-  nav.replaceChildren(...buildTabSummaries(state.config, state.containers).map((item) => {
-    const active = state.activeTab === item.id;
-    const button = createButton("", () => {
-      if (active) return;
-      setOptionsLocation(item.id, "", "replaceState");
-      return navigateToOptionsTarget({ tabId: item.id, targetId: "" });
-    }, active ? "tab-button active" : "tab-button");
+  buildTabSummaries(state.config, state.containers).forEach(({ id, title, activeLabel, draftCount }, index) => {
+    let button = nav.children[index];
+    if (!button) {
+      button = createButton("", () => {
+        if (state.activeTab !== id) return navigateToOptionsTarget({ tabId: id }, "replaceState");
+      }, "tab-button");
+      const copy = element("span", "tab-button-copy");
+      copy.append(element("span", "tab-button-title", title), element("span", "tab-button-meta"));
+      button.append(copy);
+      nav.append(button);
+    }
+    const active = state.activeTab === id;
+    button.classList.toggle("active", active);
     if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
 
-    const drafts = item.draftCount ? `${item.draftCount} draft${item.draftCount === 1 ? "" : "s"}` : "";
-    button.setAttribute("aria-label", [item.title, item.activeLabel, drafts].filter(Boolean).join(", "));
-    const copy = element("span", "tab-button-copy");
-    const meta = element("span", "tab-button-meta", item.activeLabel);
+    const drafts = draftCount ? `${draftCount} draft${draftCount === 1 ? "" : "s"}` : "";
+    button.setAttribute("aria-label", [title, activeLabel, drafts].filter(Boolean).join(", "));
+    const meta = button.querySelector(".tab-button-meta");
+    meta.textContent = activeLabel;
     if (drafts) meta.append(element("span", "tab-button-drafts", `(+${drafts})`));
-    copy.append(element("span", "tab-button-title", item.title), meta);
-    button.append(copy);
-    return button;
-  }));
+  });
 }
 
 function renderGlobalOptions(root) {
@@ -2023,22 +2000,18 @@ function renderHostRulesTab(root, containerIntegrity) {
   }
 }
 
-function render(target, initialContainers) {
-  renderShell();
-  return renderActiveTabContent(target, initialContainers);
-}
-
-function renderShell() {
+async function render(target, initialContainers) {
   renderTabNav();
   renderHeaderPrimaryAction();
   renderHeaderTools();
+  await renderActiveTabContent(target, initialContainers);
+  if (target && state.activeTab === target.tabId && !highlightCard(target)) {
+    setStatus("The requested configuration item no longer exists.", true);
+  }
 }
 
 async function renderActiveTabContent(target, initialContainers) {
-  const layout = ensureTabLayoutRoot();
-  if (!layout) {
-    return;
-  }
+  const layout = document.getElementById("app");
   layout.dataset.activeTab = state.activeTab;
   if (state.activeTab === "site-data") {
     // Config updates can re-render the shell. Keep the open editor intact.
@@ -2088,21 +2061,16 @@ function bindEvents() {
 
   onShortcutChange(() => shortcuts.refresh().catch((error) => setStatus(error.message, true)));
 
-  window.addEventListener("pagehide", () => {
+  function onHidden() {
     closeAppearance();
     flushPendingIdentitySaves().catch(() => undefined);
     flushConfigSave().catch(() => undefined);
-  });
+  }
 
+  window.addEventListener("pagehide", onHidden);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "hidden") {
-      showPendingHighlight();
-      return;
-    }
-
-    closeAppearance();
-    flushPendingIdentitySaves().catch(() => undefined);
-    flushConfigSave().catch(() => undefined);
+    if (document.hidden) onHidden();
+    else showPendingHighlight();
   });
 
   window.addEventListener("resize", syncStickyHeaderMetrics);
@@ -2151,7 +2119,6 @@ async function main() {
     render(initialTarget, state.containers),
     initialTarget && OptionsUi.saveOptionsUi(browser, state),
   ]);
-  revealOptionsTarget(initialTarget);
   if (recovery) transfers.showImportRecovery(recovery);
 }
 
