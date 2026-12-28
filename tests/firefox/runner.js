@@ -242,6 +242,12 @@ try {
       equal(view.document.activeElement, button, "active tab keyboard focus");
       equal(view.scrollY, 0, "new section starts at the top");
     }
+    const link = view.document.querySelector(".host-rule-tag-link");
+    equal(link.href, `${url}#containers?focus=${admin.cookieStoreId}`, "container link target");
+    link.click();
+    await waitFor(() => card()?.classList.contains("is-navigation-target"), "linked container highlighted");
+    equal(view.location.href, link.href, "link stays in the same options tab");
+    await browser.tabs.remove(tab.id);
   });
 
   await test("new cards select their title and keep their identity after a move", async () => {

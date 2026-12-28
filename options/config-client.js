@@ -1,3 +1,5 @@
+import { normalizeActiveTab, OPTIONS_UI_KEY } from "../domain/ui-state.js";
+
 function getError(response) {
   const details = response && response.error;
   const error = new Error(details?.message || "Configuration request failed.");
@@ -30,4 +32,16 @@ export async function getOptionsSnapshot() {
     browser.commands.getAll(),
   ]);
   return { ...bundle, containers, commands };
+}
+
+// Site Data always requires explicit navigation, even after a previous visit.
+export async function loadOptionsTab() {
+  const stored = await browser.storage.local.get(OPTIONS_UI_KEY);
+  const tab = normalizeActiveTab(stored[OPTIONS_UI_KEY]?.activeTab);
+  return tab === "site-data" ? "containers" : tab;
+}
+
+export function saveOptionsTab(activeTab) {
+  if (activeTab === "site-data") return;
+  return browser.storage.local.set({ [OPTIONS_UI_KEY]: { activeTab } });
 }

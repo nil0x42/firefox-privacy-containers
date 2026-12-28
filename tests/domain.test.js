@@ -22,7 +22,6 @@ import {
 } from "../domain/tabs.js";
 import {
   buildOptionsTargetHash,
-  buildOptionsTargetUrl,
   parseOptionsTarget,
   shouldHandleOptionsLinkClick,
 } from "../domain/ui-state.js";
@@ -111,14 +110,8 @@ test("options targets round-trip stable card identifiers", () => {
     targetId,
   });
   assert.equal(parseOptionsTarget("#unknown?focus=proxy-1"), null);
-  assert.equal(
-    buildOptionsTargetUrl(
-      { runtime: { getURL: (path) => `moz-extension://test/${path}` } },
-      "proxies",
-      "proxy-1",
-    ),
-    "moz-extension://test/options/app.html#proxies?focus=proxy-1",
-  );
+  assert.equal(buildOptionsTargetHash("proxies"), "#proxies");
+  assert.equal(buildOptionsTargetHash("site-data", 0), "#site-data?focus=0");
   assert.equal(shouldHandleOptionsLinkClick({ button: 0 }), true);
   for (const event of [
     null,

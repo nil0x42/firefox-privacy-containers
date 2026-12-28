@@ -149,7 +149,7 @@ function renderTarget() {
 function createOptionsLink(label, tabId, targetId, className = "") {
   const link = document.createElement("a");
   link.className = className ? `context-link ${className}` : "context-link";
-  link.href = OptionsUi.buildOptionsTargetUrl(browser, tabId, targetId);
+  link.href = browser.runtime.getURL("options/app.html") + OptionsUi.buildOptionsTargetHash(tabId, targetId);
   link.textContent = label;
 
   const openLink = (event) => {

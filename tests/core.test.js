@@ -26,11 +26,8 @@ import { createBackgroundState } from "../background/state.js";
 import { createRequestContextCache } from "../background/request-context-cache.js";
 import { compileRuntime } from "../background/runtime-manager.js";
 import { createConfigService } from "../background/config-service.js";
-import {
-  OPTIONS_UI_KEY,
-  loadOptionsUi,
-  saveOptionsUi,
-} from "../domain/ui-state.js";
+import { OPTIONS_UI_KEY } from "../domain/ui-state.js";
+import { loadOptionsTab, saveOptionsTab } from "../options/config-client.js";
 
 function testCases(cases, runCase) {
   for (const scenario of cases) {
@@ -653,15 +650,16 @@ test("stores the active options tab independently from routing config", async ()
   });
   const browserMock = { storage: { local: storage } };
 
-  await saveOptionsUi(browserMock, { activeTab: "proxies" });
-
-  assert.deepStrictEqual(await loadOptionsUi(browserMock), {
-    activeTab: "proxies",
-  });
-  assert.strictEqual(storage.values[Config.CONFIG_KEY].meta.revision, 4);
-  storage.values[OPTIONS_UI_KEY] = { activeTab: "unknown" };
-  assert.deepStrictEqual(await loadOptionsUi(browserMock), {
-    activeTab: "containers",
+  await withMockBrowser(browserMock, async () => {
+    await saveOptionsTab("proxies");
+    assert.equal(await loadOptionsTab(), "proxies");
+    await saveOptionsTab("site-data");
+    assert.equal(await loadOptionsTab(), "proxies");
+    assert.equal(storage.values[Config.CONFIG_KEY].meta.revision, 4);
+    for (const activeTab of ["unknown", "site-data"]) {
+      storage.values[OPTIONS_UI_KEY] = { activeTab };
+      assert.equal(await loadOptionsTab(), "containers");
+    }
   });
 });
 

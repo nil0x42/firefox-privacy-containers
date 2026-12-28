@@ -6,7 +6,9 @@ import { getSupportedIdentityChoices } from "./contextual-identities.js";
 import {
   getConfigBundle,
   getOptionsSnapshot,
+  loadOptionsTab,
   saveConfigBundle,
+  saveOptionsTab,
 } from "./config-client.js";
 import * as OptionsUi from "../domain/ui-state.js";
 import * as Container from "../domain/containers.js";
@@ -138,10 +140,6 @@ function shouldShowExternalContainerGuessWarning(config, containers) {
   });
 }
 
-function getOptionsTargetUrl(tabId, targetId = "") {
-  return OptionsUi.buildOptionsTargetUrl(browser, tabId, targetId);
-}
-
 function setOptionsLocation(tabId, targetId, method) {
   const hash = OptionsUi.buildOptionsTargetHash(tabId, targetId);
   window.history[method](null, "", hash);
@@ -163,10 +161,13 @@ async function navigateToOptionsTarget(target, historyMethod) {
   }
   state.activeTab = target.tabId;
   if (historyMethod) setOptionsLocation(target.tabId, target.targetId, historyMethod);
-  await Promise.all([render(target), OptionsUi.saveOptionsUi(browser, state)]);
+  await Promise.all([render(target), saveOptionsTab(state.activeTab)]);
 }
 
-function bindOptionsReferenceLink(link, target) {
+function createContainerLink(cookieStoreId) {
+  const target = { tabId: "containers", targetId: cookieStoreId };
+  const link = element("a", "host-rule-tag-link");
+  link.href = OptionsUi.buildOptionsTargetHash(target.tabId, target.targetId);
   link.onclick = (event) => {
     if (!OptionsUi.shouldHandleOptionsLinkClick(event)) {
       return;
@@ -177,6 +178,7 @@ function bindOptionsReferenceLink(link, target) {
       setStatus(error.message, true);
     });
   };
+  return link;
 }
 
 function setStatus(message = "", isError = false) {
@@ -398,7 +400,7 @@ function createContainerReferenceTag({
   removeLabel,
   onRemove,
   className,
-  href,
+  linked = false,
 }) {
   const tag = document.createElement("span");
   tag.className = missing ? "host-rule-tag missing" : "host-rule-tag";
@@ -406,17 +408,8 @@ function createContainerReferenceTag({
     tag.classList.add(className);
   }
 
-  let content = tag;
-  if (href && !missing) {
-    content = document.createElement("a");
-    content.className = "host-rule-tag-link";
-    content.href = href;
-    bindOptionsReferenceLink(content, {
-      tabId: "containers",
-      targetId: cookieStoreId,
-    });
-    tag.appendChild(content);
-  }
+  const content = linked && !missing ? createContainerLink(cookieStoreId) : tag;
+  if (content !== tag) tag.append(content);
 
   if (iconUrl || icon) {
     const badge = element("span", "host-rule-tag-icon host-rule-tag-glyph");
@@ -1313,7 +1306,7 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
         createContainerReferenceTag({
           ...container,
           className: "card-top-info-tag",
-          href: getOptionsTargetUrl("containers", container.cookieStoreId),
+          linked: true,
         }),
       );
     });
@@ -1652,10 +1645,7 @@ function createHostRuleCard(
     selected: draft.exceptions,
     label: "Add container exceptions",
     placeholder: "Add container exceptions…",
-    renderTag: (entry) => createContainerReferenceTag({
-      ...entry,
-      href: entry.missing ? "" : getOptionsTargetUrl("containers", entry.cookieStoreId),
-    }),
+    renderTag: (entry) => createContainerReferenceTag({ ...entry, linked: true }),
     onChange: (exceptions) => applyDraft({ exceptions }),
   });
   exceptionsSection.appendChild(picker.root);
@@ -1926,18 +1916,18 @@ function bindEvents() {
 async function main() {
   bindEvents();
   const initialTarget = OptionsUi.parseOptionsTarget(window.location.hash);
-  const [ui, recovery, choices] = await Promise.all([
-    initialTarget ? null : OptionsUi.loadOptionsUi(browser),
+  const [activeTab, recovery, choices] = await Promise.all([
+    initialTarget?.tabId || loadOptionsTab(),
     recoverPendingImport(),
     getSupportedIdentityChoices(browser),
   ]);
   state.colorChoices = choices.colors;
   state.iconChoices = choices.icons;
   await refreshState();
-  state.activeTab = initialTarget?.tabId || ui.activeTab;
+  state.activeTab = activeTab;
   await Promise.all([
     render(initialTarget, state.containers),
-    initialTarget && OptionsUi.saveOptionsUi(browser, state),
+    initialTarget && saveOptionsTab(state.activeTab),
   ]);
   if (recovery) transfers.showImportRecovery(recovery);
 }
