@@ -5,7 +5,7 @@ import { DATA_TYPES, matchesDomain } from "../domain/site-data.js";
 import { deleteCookies, getCookies, saveCookie } from "./cookies.js";
 import { pageStorage, pageTarget } from "./web-storage.js";
 
-// Limit outstanding injections when many tabs are open.
+// Bound concurrent calls to Firefox across tabs and sites.
 async function mapBatches(items, task, signal) {
   const results = [];
   for (let i = 0; i < items.length; i += 6) {
@@ -160,11 +160,11 @@ export async function prepareDeletion(api, entries, signal) {
 }
 
 export async function deleteEntries(api, entries) {
-  // A cookie store or an open document is one unit of work. Never clear a
-  // whole storage area for a selection, even if all visible rows are checked.
+  // Process sites concurrently, checking each cookie on a host just before
+  // deleting it. A document can check and delete its selected keys in one call.
   const groups = Map.groupBy(entries, (entry) => {
     if (entry.failed) return null;
-    if (entry.type === "cookie") return entry.storeId;
+    if (entry.type === "cookie") return `${entry.storeId}:${entry.host}`;
     const { page } = entry;
     return page && page.storeId === entry.storeId && page.host === entry.host ? page : null;
   });
@@ -173,7 +173,7 @@ export async function deleteEntries(api, entries) {
     let results;
     try {
       results = typeof target === "string"
-        ? await deleteCookies(api, target, group)
+        ? await deleteCookies(api, group)
         : await pageStorage(api, target, "delete", group.map(({ type, name, previous }) =>
           ({ type, name, previous }),
         ));

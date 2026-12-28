@@ -126,6 +126,26 @@ test("a cookie changed during a batch is checked again before its turn", async (
   assert.equal(jar[0].value, "new");
 });
 
+test("bulk deletion overlaps independent hosts without launching every request", async (t) => {
+  const { api, jar } = siteBrowser(t);
+  for (let i = 0; i < 12; i++) jar.push(cookie({ domain: `site${i}.test` }));
+  const entries = jar.map(cookieEntry);
+  const { getAll } = api.cookies;
+  const ready = Promise.withResolvers();
+  const started = [];
+  api.cookies.getAll = async (query) => {
+    started.push(query.domain);
+    await ready.promise;
+    return getAll(query);
+  };
+  const pending = deleteEntries(api, entries);
+  assert.ok(started.length > 1 && started.length < entries.length);
+  ready.resolve();
+  const results = await pending;
+  assert.ok(results.every(({ status }) => status === "deleted"));
+  assert.equal(jar.length, 0);
+});
+
 test("reading is scoped to normal HTTP tabs, with one local store and cache per origin", async (t) => {
   const { api, window, tabs, caches, jar, calls } = siteBrowser(t);
   const base = tabs[0];

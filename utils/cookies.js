@@ -35,9 +35,9 @@ export async function saveCookie(api, cookie, previous) {
   }
 }
 
-export async function deleteCookies(api, storeId, entries) {
+export async function deleteCookies(api, entries) {
   const results = [];
-  for (const { cookie } of entries) {
+  for (const { cookie, storeId } of entries) {
     try {
       if (cookie.storeId !== storeId) {
         results.push("failed");
