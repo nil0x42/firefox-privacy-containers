@@ -395,9 +395,8 @@ async function navigateToOptionsTarget(target, updateLocation = false) {
   if (updateLocation) {
     setOptionsLocation(target.tabId, target.targetId);
   }
-  await OptionsUi.saveOptionsUi(browser, state);
-  await render(target);
-  await revealOptionsTarget(target);
+  await Promise.all([render(target), OptionsUi.saveOptionsUi(browser, state)]);
+  if (state.activeTab === target.tabId) await revealOptionsTarget(target);
 }
 
 function bindOptionsReferenceLink(link, target) {

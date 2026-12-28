@@ -32,11 +32,19 @@ export async function readSiteData(api, storeIds, scope = null, signal) {
   const unavailable = [];
   const stores = new Set(storeIds);
   const inScope = (site) => !scope || matchesDomain(site.host, scope.domains, scope.subdomains);
-  const tabs = (await api.tabs.query({})).map(pageTarget)
-    .filter((site) => site && stores.has(site.storeId));
-  sites.push(...tabs);
+  signal?.throwIfAborted();
 
-  await mapBatches(storeIds, async (storeId) => {
+  async function readPages() {
+    const tabs = (await api.tabs.query({})).map(pageTarget)
+      .filter((site) => site && stores.has(site.storeId));
+    sites.push(...tabs);
+    return mapBatches(tabs.filter(inScope), async (target) => ({
+      target,
+      result: await pageStorage(api, target, "list"),
+    }), signal);
+  }
+
+  async function readCookies(storeId) {
     try {
       const domain = scope?.domains.length === 1 ? scope.domains[0] : "";
       const cookies = await getCookies(api, storeId, { domain });
@@ -51,16 +59,15 @@ export async function readSiteData(api, storeIds, scope = null, signal) {
     } catch {
       unavailable.push({ storeId, type: "cookie", reason: "Cookies unavailable" });
     }
-  }, signal);
+  }
 
+  const [snapshots] = await Promise.all([readPages(), mapBatches(storeIds, readCookies, signal)]);
+  signal?.throwIfAborted();
   const shared = new Set();
-  const targets = tabs.filter(inScope);
-  const snapshots = await mapBatches(targets, (target) => pageStorage(api, target, "list"), signal);
-  targets.forEach((target, index) => {
-    const result = snapshots[index];
+  for (const { target, result } of snapshots) {
     if (!result) {
       unavailable.push({ ...target, reason: target.discarded ? "Unloaded tab" : "Page unavailable" });
-      return;
+      continue;
     }
     const page = { ...target, timeOrigin: result.timeOrigin, documentId: result.documentId, types: [] };
     pages.push(page);
@@ -79,7 +86,7 @@ export async function readSiteData(api, storeIds, scope = null, signal) {
         if (name !== null) entries.push({ type, name, storeId: page.storeId, host: page.host, page });
       }
     }
-  });
+  }
   return { entries, pages, sites, unavailable };
 }
 

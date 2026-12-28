@@ -140,6 +140,30 @@ test("global and shift selection span pages, survive sorting and drop hidden row
   assert.equal(all(".is-selected").length, 0);
 });
 
+test("page reads start alongside cookie queries and stop when leaving Site Data", async (t) => {
+  const { api, manager, q, calls, tabs } = mount(t);
+  for (let id = 9; id < 24; id++) tabs.push({ ...tabs[0], id });
+  const cookies = Promise.withResolvers();
+  const pages = Promise.withResolvers();
+  api.cookies.getAll = () => cookies.promise;
+  const execute = api.scripting.executeScript;
+  api.scripting.executeScript = async (args) => {
+    const result = await execute(args);
+    await pages.promise;
+    return result;
+  };
+  const pending = manager.refresh();
+  await settle();
+  assert.ok(calls.length > 0 && calls.length < tabs.length);
+  const started = calls.length;
+  assert.ok(manager.dispose());
+  pages.resolve();
+  cookies.resolve([cookie()]);
+  await pending;
+  assert.equal(calls.length, started);
+  assert.equal(q(".site-data"), null);
+});
+
 test("the popup target restricts the initial read, even after a failure", async (t) => {
   const { api, manager, q, jar, tabs, calls, click, all } = mount(t);
   const queries = [];

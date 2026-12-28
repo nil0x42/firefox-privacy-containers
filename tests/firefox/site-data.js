@@ -73,6 +73,16 @@ export async function testSiteData({ test, page, equal, admin, user, createTab, 
     equal(await onPage(other, () => window.localStorage.getItem("theme")), "other", "other container preserved");
   });
 
+  await test("site data is available while an open page is still loading", async () => {
+    const tab = await createTab(new URL("/loading", other.url).href, user.cookieStoreId);
+    await waitFor(async () => (await browser.tabs.get(tab.id)).title === "Storage ready", "storage ready");
+    const { entries } = await scan();
+    const entry = entries.find((row) => row.page?.tabId === tab.id && row.name === "early");
+    equal(await readValue(browser, entry), "ready", "early session key");
+    equal((await browser.tabs.get(tab.id)).status, "loading", "page still loading");
+    await browser.tabs.remove(tab.id);
+  });
+
   await test("named caches are removed only from the selected origin and container", async () => {
     for (const tab of [first, other]) {
       await onPage(tab, async () => {

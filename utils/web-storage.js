@@ -91,6 +91,7 @@ export async function pageStorage(browserApi, target, operation, entries = []) {
     if (target.documentId) injection.documentIds = [target.documentId];
     const [frame] = await browserApi.scripting.executeScript({
       target: injection,
+      injectImmediately: true,
       func: accessStorage,
       args: [target.origin, target.timeOrigin ?? null, operation, entries],
     });

@@ -45,6 +45,15 @@ const origin = http.createServer(async (request, response) => {
   requests.push(observation);
   response.setHeader("Cache-Control", "no-store");
   response.setHeader("Content-Type", "text/html; charset=utf-8");
+  if (request.url === "/loading") {
+    response.write(`<!doctype html><script>
+      sessionStorage.setItem("early", "ready");
+      document.title = "Storage ready";
+    </script><p>${".".repeat(4096)}</p>`);
+    const timer = setTimeout(() => response.end(), 5000);
+    response.on("close", () => clearTimeout(timer));
+    return;
+  }
   const escaped = JSON.stringify(observation).replaceAll("&", "&amp;").replaceAll("<", "&lt;");
   response.end(`<!doctype html><title>Integration target</title><pre id="request">${escaped}</pre>`);
 });
@@ -120,7 +129,7 @@ try {
   const report = await result;
   for (const name of report.passed || []) console.log(`PASS ${name}`);
   assert.ok(!report.error, report.error);
-  assert.equal(report.passed?.length, 18, "Not all browser scenarios completed");
+  assert.equal(report.passed?.length, 19, "Not all browser scenarios completed");
   console.log(`Firefox ${report.firefox}: all integration scenarios passed`);
 } catch (error) {
   console.error(output);

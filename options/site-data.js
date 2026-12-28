@@ -269,14 +269,13 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
     }
   };
 
-  function beforeUnload(event) {
+  window.addEventListener("beforeunload", (event) => {
     if (editor.dirty || phase === "writing") event.preventDefault();
-  }
-  window.addEventListener("beforeunload", beforeUnload);
+  }, { signal });
+
   function dispose() {
     if (phase === "writing" || !editor.close()) return false;
     lifetime.abort();
-    window.removeEventListener("beforeunload", beforeUnload);
     view.remove();
     return true;
   }
