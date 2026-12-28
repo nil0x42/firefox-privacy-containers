@@ -23,7 +23,7 @@ fi
 
 contents=$(unzip -Z1 "$archive")
 for required_path in manifest.json background/app.js domain/{config,cookies,host-rules,proxies,site-data,ui-state}.js \
-  ui/icons.js options/app.html options/{appearance,cards,container-order,picker,proxy-picker,shortcut-assignments}.js \
+  ui/icons.js options/app.html options/{appearance,cards,container-import,container-order,picker,proxy-picker,shortcut-assignments}.js \
   options/{site-actions,site-data,site-editor,site-table}.js \
   options/site-data.css utils/{cookies,site-data,web-storage}.js popup/popup.html blocked/blocked.html; do
   if ! grep -Fxq "$required_path" <<<"$contents"; then

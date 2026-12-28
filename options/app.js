@@ -12,6 +12,12 @@ import {
 import * as OptionsUi from "../domain/ui-state.js";
 import * as Container from "../domain/containers.js";
 import { notifyBackgroundContainersChanged, reorderContainer, withContainerStateLock } from "./container-order.js";
+import {
+  applySameProfileContainers,
+  getContainerStateFingerprint,
+  recoverImportTransaction,
+  replaceContainersFromImport,
+} from "./container-import.js";
 import { importShortcutSnapshot, onShortcutChange } from "./shortcut-assignments.js";
 import { createId } from "../domain/ids.js";
 import * as Shortcut from "../domain/shortcuts.js";
@@ -1172,17 +1178,6 @@ function getTransferValidationOptions() {
   };
 }
 
-function getContainerStateFingerprint(containers) {
-  return JSON.stringify(
-    (containers || []).map(({ cookieStoreId, name, color, icon }) => ({
-      cookieStoreId,
-      name,
-      color,
-      icon,
-    })),
-  );
-}
-
 function getShortcutStateFingerprint(commands) {
   return JSON.stringify(
     (commands || [])
@@ -1274,33 +1269,6 @@ async function captureStableTransferSnapshot() {
   throw new Error("Could not capture a stable Firefox configuration.");
 }
 
-async function removeContainers(containers) {
-  let existingIds = new Set(
-    (await browser.contextualIdentities.query({})).map(
-      (container) => container.cookieStoreId,
-    ),
-  );
-  const failed = [];
-  for (const container of containers) {
-    if (!existingIds.has(container.cookieStoreId)) {
-      continue;
-    }
-    try {
-      await browser.contextualIdentities.remove(container.cookieStoreId);
-    } catch (_) {
-      existingIds = new Set(
-        (await browser.contextualIdentities.query({})).map(
-          (entry) => entry.cookieStoreId,
-        ),
-      );
-      if (existingIds.has(container.cookieStoreId)) {
-        failed.push(container);
-      }
-    }
-  }
-  return failed;
-}
-
 async function finalizeImportedState() {
   const warnings = [];
   try {
@@ -1375,278 +1343,6 @@ function getShortcutFailureMessage(result) {
   return `${labels.length} shortcut${labels.length === 1 ? "" : "s"} could not be applied and were skipped: ${labels.join(", ")}.${restoreNote}`;
 }
 
-async function applySameProfileContainers(importedContainers, liveContainers) {
-  const liveById = new Map(
-    liveContainers.map((container) => [container.cookieStoreId, container]),
-  );
-  const updated = [];
-  const originalOrder = liveContainers.map((container) => container.cookieStoreId);
-  try {
-    for (const imported of importedContainers) {
-      const live = liveById.get(imported.sourceCookieStoreId);
-      if (!live) {
-        throw new Error("A Firefox container changed before it could be updated.");
-      }
-      if (
-        live.name === imported.name &&
-        live.color === imported.color &&
-        live.icon === imported.icon
-      ) {
-        continue;
-      }
-      await browser.contextualIdentities.update(live.cookieStoreId, {
-        name: imported.name,
-        color: imported.color,
-        icon: imported.icon,
-      });
-      updated.push(live);
-    }
-    const desiredOrder = importedContainers.map(
-      (container) => container.sourceCookieStoreId,
-    );
-    if (desiredOrder.some((cookieStoreId, index) => cookieStoreId !== originalOrder[index])) {
-      await browser.contextualIdentities.move(desiredOrder, 0);
-    }
-    const applied = await browser.contextualIdentities.query({});
-    const expected = importedContainers.map((container) => ({
-      cookieStoreId: container.sourceCookieStoreId,
-      name: container.name,
-      color: container.color,
-      icon: container.icon,
-    }));
-    if (getContainerStateFingerprint(applied) !== getContainerStateFingerprint(expected)) {
-      throw new Error("Firefox containers changed while the import was being applied.");
-    }
-  } catch (error) {
-    await Promise.allSettled(
-      updated.map((container) =>
-        browser.contextualIdentities.update(container.cookieStoreId, {
-          name: container.name,
-          color: container.color,
-          icon: container.icon,
-        }),
-      ),
-    );
-    await browser.contextualIdentities.move(originalOrder, 0).catch(() => undefined);
-    throw error;
-  }
-
-  return async () => {
-    await Promise.allSettled(
-      updated.map((container) =>
-        browser.contextualIdentities.update(container.cookieStoreId, {
-          name: container.name,
-          color: container.color,
-          icon: container.icon,
-        }),
-      ),
-    );
-    await browser.contextualIdentities.move(originalOrder, 0).catch(() => undefined);
-  };
-}
-
-async function saveImportTransaction(transaction) {
-  await browser.storage.local.set({
-    [ConfigTransfer.TRANSACTION_KEY]: transaction,
-  });
-}
-
-async function clearImportTransaction() {
-  await browser.storage.local.remove(ConfigTransfer.TRANSACTION_KEY);
-}
-
-function createImportTransaction(snapshot, shortcuts) {
-  return {
-    version: ConfigTransfer.TRANSACTION_VERSION,
-    phase: "creating",
-    writerId: createId("import"),
-    initialRevision: snapshot.revision,
-    targetRevision: snapshot.revision + 1,
-    createdContainers: [],
-    remainingOldContainers: snapshot.containers,
-    shortcuts,
-  };
-}
-
-async function rollbackImportTransaction(transaction) {
-  const failed = await removeContainers(transaction.createdContainers || []);
-  if (failed.length) {
-    transaction.createdContainers = failed;
-    await saveImportTransaction(transaction);
-    return { complete: false, failed };
-  }
-  await clearImportTransaction();
-  return { complete: true, failed: [] };
-}
-
-async function cleanupImportTransaction(transaction) {
-  const existingIds = new Set(
-    (await browser.contextualIdentities.query({})).map(
-      (container) => container.cookieStoreId,
-    ),
-  );
-  const remaining = (transaction.remainingOldContainers || []).filter(
-    (container) => existingIds.has(container.cookieStoreId),
-  );
-  if (remaining.length !== transaction.remainingOldContainers?.length) {
-    transaction.remainingOldContainers = remaining;
-    await saveImportTransaction(transaction);
-  }
-  const failed = [];
-  for (const container of remaining) {
-    const bundle = await getConfigBundle();
-    if (ConfigTransfer.getRecoveryAction(transaction, bundle) !== "cleanup") {
-      return {
-        complete: false,
-        failed: transaction.remainingOldContainers,
-        shortcutResult: null,
-        unsafe: true,
-      };
-    }
-    try {
-      await browser.contextualIdentities.remove(container.cookieStoreId);
-      transaction.remainingOldContainers = transaction.remainingOldContainers.filter(
-        (entry) => entry.cookieStoreId !== container.cookieStoreId,
-      );
-      await saveImportTransaction(transaction);
-    } catch (_) {
-      const stillExists = (await browser.contextualIdentities.query({})).some(
-        (entry) => entry.cookieStoreId === container.cookieStoreId,
-      );
-      if (stillExists) {
-        failed.push(container);
-      } else {
-        transaction.remainingOldContainers =
-          transaction.remainingOldContainers.filter(
-            (entry) => entry.cookieStoreId !== container.cookieStoreId,
-          );
-        await saveImportTransaction(transaction);
-      }
-    }
-  }
-  if (failed.length) {
-    transaction.remainingOldContainers = failed;
-    await saveImportTransaction(transaction);
-    return { complete: false, failed, shortcutResult: null };
-  }
-
-  const shortcutResult = transaction.shortcuts
-    ? await importShortcutSnapshot(transaction.shortcuts, state.transferPlatform)
-    : { failedNames: [], restoreFailedNames: [] };
-  await clearImportTransaction();
-  return { complete: true, failed: [], shortcutResult };
-}
-
-async function recoverImportTransaction(transaction, { interactive = true } = {}) {
-  const bundle = await getConfigBundle();
-  const action = ConfigTransfer.getRecoveryAction(transaction, bundle);
-  if (action === "rollback") {
-    return { action, ...(await rollbackImportTransaction(transaction)) };
-  }
-  if (action === "cleanup") {
-    return { action, ...(await cleanupImportTransaction(transaction)) };
-  }
-  if (action === "none") {
-    return { action, complete: true, failed: [] };
-  }
-  if (action === "abandon") {
-    await clearImportTransaction();
-    if (interactive) {
-      await requestDecision({
-        title: "Import cleanup stopped",
-        messages: [
-          "The configuration changed after the import. Remaining previous containers were kept so no newer data or mappings are deleted.",
-        ],
-        actions: [{ value: "close", label: "Close" }],
-      });
-    }
-    return { action, complete: true, failed: [] };
-  }
-  if (interactive) {
-    await requestDecision({
-      title: "Import recovery needs attention",
-      messages: [
-        "Firefox changed while an import was interrupted. No containers were deleted because the safe recovery action is unclear.",
-      ],
-      actions: [{ value: "cancel", label: "Close" }],
-    });
-  }
-  return { action: "ambiguous", complete: false, failed: [] };
-}
-
-async function retryIncompleteCleanup(transaction, initialResult = null) {
-  let result = initialResult || await cleanupImportTransaction(transaction);
-  while (!result.complete) {
-    if (result.unsafe) {
-      return result;
-    }
-    const names = result.failed
-      .map((container) => container.name || container.cookieStoreId)
-      .join(", ");
-    const decision = await requestDecision({
-      title: "Container cleanup is incomplete",
-      messages: [
-        `The configuration was imported, but Firefox could not remove: ${names}. The remaining cleanup can be retried safely.`,
-      ],
-      actions: [
-        { value: "close", label: "Close" },
-        { value: "retry", label: "Retry cleanup", className: "primary" },
-      ],
-    });
-    if (decision !== "retry") {
-      break;
-    }
-    result = await cleanupImportTransaction(transaction);
-  }
-  return result;
-}
-
-async function replaceContainersFromImport(imported, snapshot, shortcuts) {
-  const transaction = createImportTransaction(snapshot, shortcuts);
-  await saveImportTransaction(transaction);
-  try {
-    for (const container of imported.containers) {
-      const created = await browser.contextualIdentities.create({
-        name: container.name,
-        color: container.color,
-        icon: container.icon,
-      });
-      transaction.createdContainers.push(created);
-      await saveImportTransaction(transaction);
-    }
-
-    transaction.phase = "commit-pending";
-    await saveImportTransaction(transaction);
-    const idMap = ConfigTransfer.createContainerIdMap(
-      imported.containers,
-      transaction.createdContainers,
-    );
-    await saveConfigBundle(
-      snapshot.revision,
-      ConfigTransfer.remapConfig(imported.config, idMap),
-      transaction.writerId,
-    );
-    transaction.phase = "cleanup";
-    await saveImportTransaction(transaction);
-    const cleanup = await retryIncompleteCleanup(transaction);
-    if (cleanup.unsafe) {
-      await clearImportTransaction();
-      cleanup.abandoned = true;
-    }
-    return cleanup;
-  } catch (error) {
-    // A lost reply can follow a successful write. Check the stored revision before rollback.
-    const recovery = await recoverImportTransaction(transaction, { interactive: false })
-      .catch(() => ({ complete: false }));
-    if (!recovery.complete) {
-      throw new Error(
-        `${error.message} Import recovery is still pending; reopen this page to retry safely.`,
-      );
-    }
-    throw error;
-  }
-}
-
 async function importConfigurationDocument(imported) {
   const snapshot = await captureStableTransferSnapshot();
   const match = ConfigTransfer.analyzeContainerMatch(
@@ -1680,7 +1376,7 @@ async function importConfigurationDocument(imported) {
   }
   await assertTransferStateUnchanged(snapshot);
   const shortcuts = shortcutMode === "skip" ? null : imported.shortcuts;
-  let shortcutResult = { failedNames: [], restoreFailedNames: [] };
+  let shortcutResult;
   let cleanupPending = false;
   let cleanupAbandoned = false;
 
@@ -1689,10 +1385,11 @@ async function importConfigurationDocument(imported) {
       imported,
       snapshot,
       shortcuts,
+      state.transferPlatform,
     );
-    shortcutResult = replacement.shortcutResult || shortcutResult;
-    cleanupAbandoned = Boolean(replacement.abandoned);
-    cleanupPending = !replacement.complete && !cleanupAbandoned;
+    shortcutResult = replacement.shortcutResult;
+    cleanupAbandoned = replacement.action === "abandon";
+    cleanupPending = !replacement.complete;
   } else {
     let rollbackContainers = null;
     try {
@@ -1751,16 +1448,13 @@ async function recoverPendingImport() {
   if (!transaction) {
     return "";
   }
-  state.transferPlatform = (await browser.runtime.getPlatformInfo()).os;
-  const result = await recoverImportTransaction(transaction);
+  const result = await recoverImportTransaction(transaction, {
+    platform: (await browser.runtime.getPlatformInfo()).os,
+  });
   if (!result.complete) {
-    if (result.action === "cleanup") {
-      const retry = await retryIncompleteCleanup(transaction, result);
-      return retry.complete
-        ? "Interrupted import cleanup completed."
-        : "An interrupted import still has container cleanup pending. Reopen this page to retry.";
-    }
-    return "An interrupted import needs attention; no containers were deleted automatically.";
+    return result.action === "ambiguous"
+      ? "An interrupted import needs attention. Firefox could not confirm which containers to keep."
+      : "An interrupted import still has cleanup pending. Reopen this page to retry.";
   }
   const shortcutWarning = getShortcutFailureMessage(result.shortcutResult);
   const message = result.action === "rollback"
@@ -3434,18 +3128,14 @@ async function main() {
   ]);
   revealOptionsTarget(initialTarget);
   if (recoveryMessage) {
-    setStatus(recoveryMessage, /pending|needs attention/.test(recoveryMessage));
+    setStatus(recoveryMessage, /pending|needs attention|stopped/.test(recoveryMessage));
   }
 }
 
 export {
-  applySameProfileContainers,
   buildTabSummaries,
-  cleanupImportTransaction,
   getInternalShortcutConflictIssue,
   main,
-  recoverImportTransaction,
-  rollbackImportTransaction,
   shouldShowExternalContainerGuessWarning,
 };
 

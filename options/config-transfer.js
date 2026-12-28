@@ -305,27 +305,16 @@ export function getRecoveryAction(transaction, bundle) {
   if (!transaction) {
     return "none";
   }
-  if (transaction.version !== TRANSACTION_VERSION) {
+  const { phase, writerId, initialRevision, targetRevision } = transaction;
+  if (transaction.version !== TRANSACTION_VERSION ||
+      !["creating", "commit-pending", "cleanup"].includes(phase)) {
     return "ambiguous";
   }
-  if (transaction.phase === "creating") {
-    return "rollback";
-  }
-  const importIsCurrent =
-    bundle?.meta?.writer === transaction.writerId &&
-    bundle.meta.revision === transaction.targetRevision;
-  if (transaction.phase === "cleanup") {
-    return importIsCurrent ? "cleanup" : "abandon";
-  }
-  if (transaction.phase !== "commit-pending") {
-    return "ambiguous";
-  }
-  if (importIsCurrent) {
+  const { writer, revision } = bundle.meta;
+  if (phase !== "creating" && writer === writerId && revision === targetRevision) {
     return "cleanup";
   }
-  if (bundle?.meta?.revision === transaction.initialRevision) {
-    return "rollback";
-  }
+  if (phase !== "cleanup" && revision === initialRevision) return "rollback";
   return "abandon";
 }
 

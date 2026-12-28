@@ -13,7 +13,11 @@ import {
   withContainerStateLock,
 } from "../options/container-order.js";
 import { importShortcutSnapshot } from "../options/shortcut-assignments.js";
-import * as OptionsApp from "../options/app.js";
+import {
+  applySameProfileContainers,
+  recoverImportTransaction,
+  replaceContainersFromImport,
+} from "../options/container-import.js";
 import { createShortcutManager } from "../background/shortcuts.js";
 import { createTabIndex } from "../background/tab-index.js";
 import { createTabActions } from "../background/tab-actions.js";
@@ -120,10 +124,6 @@ function createLocalStorageMock(initial = {}) {
       delete values[key];
     },
   };
-}
-
-function loadOptionsAppTestModule() {
-  return OptionsApp;
 }
 
 function createTabActionsBrowser(tabs) {
@@ -890,7 +890,7 @@ test("chooses only recovery actions proven safe by the imported revision", () =>
       { ...transaction, phase: "creating" },
       importedBundle,
     ),
-    "rollback",
+    "abandon",
   );
   assert.strictEqual(
     ConfigTransfer.getRecoveryAction(
@@ -923,7 +923,6 @@ test("chooses only recovery actions proven safe by the imported revision", () =>
 });
 
 test("updates same-profile containers in place and can roll them back", async () => {
-  const { applySameProfileContainers } = loadOptionsAppTestModule();
   const containers = createTransferFixture().containers.map((entry) => ({ ...entry }));
   const imported = [
     {
@@ -1258,10 +1257,10 @@ test("an import preserves shortcut changes made elsewhere and accepts macOS alia
 });
 
 test("rolls back containers left by an interrupted pre-commit import", async () => {
-  const { rollbackImportTransaction } = loadOptionsAppTestModule();
   const transaction = {
     version: ConfigTransfer.TRANSACTION_VERSION,
     phase: "creating",
+    initialRevision: 0,
     createdContainers: [
       { cookieStoreId: "new-1" },
       { cookieStoreId: "new-2" },
@@ -1285,7 +1284,7 @@ test("rolls back containers left by an interrupted pre-commit import", async () 
         },
       },
     },
-    () => rollbackImportTransaction(transaction),
+    () => recoverImportTransaction(transaction, { interactive: false }),
   );
 
   assert.strictEqual(result.complete, true);
@@ -1294,7 +1293,6 @@ test("rolls back containers left by an interrupted pre-commit import", async () 
 });
 
 test("journals partial post-commit cleanup and resumes only remaining containers", async () => {
-  const { cleanupImportTransaction } = loadOptionsAppTestModule();
   const transaction = {
     version: ConfigTransfer.TRANSACTION_VERSION,
     phase: "cleanup",
@@ -1333,14 +1331,14 @@ test("journals partial post-commit cleanup and resumes only remaining containers
   };
 
   await withMockBrowser(mock, async () => {
-    const partial = await cleanupImportTransaction(transaction);
+    const partial = await recoverImportTransaction(transaction, { interactive: false });
     assert.strictEqual(partial.complete, false);
     assert.deepStrictEqual(
       transaction.remainingOldContainers.map((entry) => entry.cookieStoreId),
       ["old-2"],
     );
     rejectSecond = false;
-    const resumed = await cleanupImportTransaction(transaction);
+    const resumed = await recoverImportTransaction(transaction, { interactive: false });
     assert.strictEqual(resumed.complete, true);
   });
 
@@ -1348,50 +1346,69 @@ test("journals partial post-commit cleanup and resumes only remaining containers
   assert.strictEqual(storage.values[ConfigTransfer.TRANSACTION_KEY], undefined);
 });
 
-test("stops destructive cleanup after a concurrent configuration change", async () => {
-  const { cleanupImportTransaction } = loadOptionsAppTestModule();
+test("stops cleanup if another save lands between removals", async () => {
   const transaction = {
     version: ConfigTransfer.TRANSACTION_VERSION,
     phase: "cleanup",
     writerId: "writer-a",
     targetRevision: 5,
-    remainingOldContainers: [{ cookieStoreId: "old-1", name: "Old one" }],
-    shortcuts: null,
+    remainingOldContainers: [{ cookieStoreId: "old-1" }, { cookieStoreId: "old-2" }],
+    shortcuts: { "command-a": "Ctrl+A" },
   };
-  const storage = createLocalStorageMock({
-    [Config.CONFIG_KEY]: Config.createConfigBundle(Config.createDefaultConfig(), {
-      writer: "writer-b",
-      revision: 6,
-    }),
-    [ConfigTransfer.TRANSACTION_KEY]: transaction,
-  });
+  const storage = createLocalStorageMock({ [ConfigTransfer.TRANSACTION_KEY]: transaction });
   const removed = [];
-  const result = await withMockBrowser(
-    {
-      storage: { local: storage },
-      contextualIdentities: {
-        async query() {
-          return [{ cookieStoreId: "old-1" }];
-        },
-        async remove(cookieStoreId) {
-          removed.push(cookieStoreId);
-        },
+  const result = await withMockBrowser({
+    storage: { local: storage },
+    runtime: {
+      async sendMessage() {
+        const meta = removed.length ? { writer: "writer-b", revision: 6 } : { writer: "writer-a", revision: 5 };
+        return { ok: true, bundle: { meta } };
       },
     },
-    () => cleanupImportTransaction(transaction),
-  );
+    contextualIdentities: {
+      async remove(id) { removed.push(id); },
+    },
+  }, () => recoverImportTransaction(transaction, { interactive: false }));
 
-  assert.strictEqual(result.complete, false);
-  assert.strictEqual(result.unsafe, true);
-  assert.deepStrictEqual(removed, []);
-  assert.strictEqual(
-    storage.values[ConfigTransfer.TRANSACTION_KEY],
-    transaction,
-  );
+  assert.equal(result.action, "abandon");
+  assert.deepEqual(removed, ["old-1"]);
+  assert.equal(storage.values[ConfigTransfer.TRANSACTION_KEY], undefined);
+});
+
+test("a lost reply after an import save never rolls back the committed containers", async () => {
+  const local = createLocalStorageMock();
+  const service = createConfigService({ browser: { storage: { local } }, writerId: "background" });
+  const removed = [];
+  const mock = {
+    storage: { local },
+    runtime: {
+      async sendMessage({ type, expectedRevision, config, importId }) {
+        if (type === "config:save") {
+          await service.save(expectedRevision, config, importId);
+          throw new Error("Reply lost");
+        }
+        return { ok: true, bundle: await service.getBundle() };
+      },
+    },
+    contextualIdentities: {
+      async create(details) { return { ...details, cookieStoreId: "new" }; },
+      async remove(id) { removed.push(id); },
+    },
+  };
+  const config = Config.createDefaultConfig();
+  config.containerSettings = { source: { pwnFoxColorEnabled: true } };
+  const result = await withMockBrowser(mock, () => replaceContainersFromImport(
+    { config, containers: [{ sourceCookieStoreId: "source", name: "Imported" }] },
+    { revision: 0, containers: [{ cookieStoreId: "old" }] },
+    null,
+  ));
+  assert.equal(result.action, "cleanup");
+  assert.deepEqual(removed, ["old"]);
+  assert.equal(local.values[Config.CONFIG_KEY].config.containerSettings.new.pwnFoxColorEnabled, true);
+  assert.equal(local.values[ConfigTransfer.TRANSACTION_KEY], undefined);
 });
 
 test("abandons an interrupted cleanup cleanly after concurrent changes", async () => {
-  const { recoverImportTransaction } = loadOptionsAppTestModule();
   const transaction = {
     version: ConfigTransfer.TRANSACTION_VERSION,
     phase: "cleanup",
@@ -1417,7 +1434,6 @@ test("abandons an interrupted cleanup cleanly after concurrent changes", async (
 });
 
 test("treats already removed journal entries as completed cleanup", async () => {
-  const { cleanupImportTransaction } = loadOptionsAppTestModule();
   const transaction = {
     version: ConfigTransfer.TRANSACTION_VERSION,
     phase: "cleanup",
@@ -1438,7 +1454,7 @@ test("treats already removed journal entries as completed cleanup", async () => 
       storage: { local: storage },
       contextualIdentities: { async query() { return []; } },
     },
-    () => cleanupImportTransaction(transaction),
+    () => recoverImportTransaction(transaction, { interactive: false }),
   );
 
   assert.strictEqual(result.complete, true);
