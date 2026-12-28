@@ -1,5 +1,5 @@
 import { getContainerSlots, getContainerTechnicalLabel, getDuplicateLiveContainerGroups } from "../domain/containers.js";
-import { createInput, element } from "./dom.js";
+import { actionButton, createInput, element } from "./dom.js";
 
 export function getContainerChoices(containers, ambiguousIds) {
   const ambiguous = new Set(ambiguousIds ?? getDuplicateLiveContainerGroups(containers)
@@ -22,43 +22,102 @@ export function containerLabel(choice) {
 
 let pickerId = 0;
 
-// The same searchable control serves fixed container lists and free-form domains.
-export function createTokenPicker({
-  choices, selected, label, placeholder, renderTag, onChange, parse,
-}) {
-  const root = element("div", "picker-shell");
-  const control = element("div", "picker-token-control");
-  const input = createInput("");
-  input.className = "picker-token-input";
+// Focus stays in the search field. Both kinds of picker activate the same
+// button for a keyboard selection as for a click.
+export function createPickerList(label, placeholder) {
+  const input = createInput("", placeholder);
+  const list = element("div", "picker-option-list");
+  list.id = `picker-${++pickerId}`;
+  list.setAttribute("role", "listbox");
+  list.setAttribute("aria-label", label);
   input.autocomplete = "off";
   input.spellcheck = false;
   input.setAttribute("aria-label", label);
   input.setAttribute("role", "combobox");
   input.setAttribute("aria-autocomplete", "list");
-  input.setAttribute("aria-expanded", "false");
-
-  const menu = element("div", "picker-popover");
-  const list = element("div", "picker-option-list");
-  list.id = `picker-${++pickerId}`;
-  list.setAttribute("role", "listbox");
-  list.setAttribute("aria-label", label);
   input.setAttribute("aria-controls", list.id);
-  menu.append(list);
-  root.append(control, menu);
+  input.setAttribute("aria-expanded", "false");
 
   let options = [];
   let active = -1;
 
-  function close() {
-    root.classList.remove("is-open");
+  function highlight(index, scroll = true) {
+    if (!options.length) return;
+    options[active]?.classList.remove("is-active");
+    active = (index + options.length) % options.length;
+    const current = options[active];
+    current.classList.add("is-active");
+    input.setAttribute("aria-activedescendant", current.id);
+    if (!scroll) return;
+    if (current.offsetTop < list.scrollTop) list.scrollTop = current.offsetTop;
+    else if (current.offsetTop + current.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTop = current.offsetTop + current.offsetHeight - list.clientHeight;
+    }
+  }
+
+  function render(buttons, initial, emptyText) {
+    options = buttons;
+    active = -1;
+    input.removeAttribute("aria-activedescendant");
+    input.setAttribute("aria-expanded", "true");
+    buttons.forEach((button, index) => {
+      button.id = `${list.id}-${index}`;
+      button.tabIndex = -1;
+      button.setAttribute("role", "option");
+      button.onmousedown = (event) => event.preventDefault();
+      button.onmouseenter = () => highlight(index, false);
+    });
+    list.replaceChildren(...buttons);
+    if (!buttons.length) list.append(element("div", "picker-empty", emptyText));
+    highlight(initial);
+  }
+
+  function clear() {
+    input.value = "";
     input.setAttribute("aria-expanded", "false");
     input.removeAttribute("aria-activedescendant");
+    list.replaceChildren();
+    options = [];
     active = -1;
   }
 
+  function select() {
+    options[active]?.click();
+  }
+
+  input.addEventListener("keydown", (event) => {
+    if (event.isComposing || !options.length) return;
+    switch (event.key) {
+      case "ArrowDown": highlight(active + 1); break;
+      case "ArrowUp": highlight(active - 1); break;
+      case "Enter": select(); break;
+      default: return;
+    }
+    event.preventDefault();
+  });
+
+  return { input, list, render, clear, highlight, select };
+}
+
+export function createTokenPicker({
+  choices, selected, label, placeholder, renderTag, onChange, parse,
+}) {
+  const root = element("div", "picker-shell");
+  const control = element("div", "picker-token-control");
+  const menu = element("div", "picker-popover");
+  const picker = createPickerList(label);
+  const { input } = picker;
+  input.className = "picker-token-input";
+  menu.append(picker.list);
+  root.append(control, menu);
+
+  function close() {
+    root.classList.remove("is-open");
+    picker.clear();
+  }
+
   function change(ids) {
-    if (input.disabled || (ids.length === selected.length && ids.every((id, i) => id === selected[i]))) return;
-    if (onChange(ids) === false) return;
+    if (input.disabled || onChange(ids) === false) return;
     selected = ids;
     input.value = "";
     renderTags();
@@ -89,40 +148,24 @@ export function createTokenPicker({
     input.placeholder = selected.length ? "Add more…" : placeholder;
   }
 
-  function highlight(index) {
-    if (!options.length) return;
-    active = (index + options.length) % options.length;
-    Array.from(list.children).forEach((option, i) => {
-      option.classList.toggle("is-selected", i === active);
-      option.setAttribute("aria-selected", String(i === active));
-    });
-    const current = list.children[active];
-    input.setAttribute("aria-activedescendant", current.id);
-    if (current.offsetTop < list.scrollTop) list.scrollTop = current.offsetTop;
-    else if (current.offsetTop + current.offsetHeight > list.scrollTop + list.clientHeight) {
-      list.scrollTop = current.offsetTop + current.offsetHeight - list.clientHeight;
-    }
-  }
-
-  function add(index) {
-    const choice = options[index];
-    if (choice) change([...selected, ...choice.ids]);
-  }
-
   function open() {
     if (input.disabled) return;
     root.classList.add("is-open");
-    input.setAttribute("aria-expanded", "true");
-    input.removeAttribute("aria-activedescendant");
     const needle = input.value.trim().toLowerCase();
     const excluded = new Set(selected);
-    options = [];
-    active = -1;
+    const buttons = [];
+    function addOption(entry, ids) {
+      const option = actionButton("", () => change([...selected, ...ids]), "picker-option");
+      if (entry.technicalLabel) option.title = `Firefox container ID: ${entry.technicalLabel}`;
+      option.append(element("span", "picker-option-primary", entry.name));
+      if (entry.detail) option.append(element("span", "picker-option-secondary", entry.detail));
+      buttons.push(option);
+    }
     if (needle && parse) {
       const ids = parse(needle).filter((id) => !excluded.has(id));
       if (ids.length) {
         const existing = ids.length === 1 && choices.has(ids[0]);
-        options.push({ name: ids.join(", "), ids, detail: existing ? "" : "Add" });
+        addOption({ name: ids.join(", "), detail: existing ? "" : "Add" }, ids);
         ids.forEach((id) => excluded.add(id));
       }
     }
@@ -130,49 +173,30 @@ export function createTokenPicker({
       if (excluded.has(id)) continue;
       if (needle && !entry.name.toLowerCase().includes(needle) &&
           !(entry.ambiguous && entry.technicalLabel.includes(needle))) continue;
-      options.push({ ...entry, ids: [id] });
-      if (options.length === 100) break;
+      addOption(entry, [id]);
+      if (buttons.length === 100) break;
     }
-    list.replaceChildren(...options.map((entry, index) => {
-      const option = element("button", "picker-option");
-      option.type = "button";
-      option.tabIndex = -1;
-      option.id = `${list.id}-${index}`;
-      option.setAttribute("role", "option");
-      if (entry.technicalLabel) option.title = `Firefox container ID: ${entry.technicalLabel}`;
-      option.append(element("span", "picker-option-primary", entry.name));
-      if (entry.detail) option.append(element("span", "picker-option-secondary", entry.detail));
-      option.onmousedown = (event) => event.preventDefault();
-      option.onclick = () => add(index);
-      return option;
-    }));
-    if (!options.length) {
-      const message = parse ? "Enter a hostname without a port or path" :
-        needle ? "No matching containers" : "No more containers";
-      list.append(element("div", "picker-empty", message));
-    }
-    highlight(0);
+    picker.render(buttons, 0, parse ? "Enter a hostname without a port or path" :
+      needle ? "No matching containers" : "No more containers");
   }
 
   input.onfocus = open;
   input.oninput = open;
   input.onkeydown = (event) => {
-    if (event.isComposing) return;
+    if (event.isComposing || event.defaultPrevented) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      input.value = "";
       close();
     } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      if (active < 0) open();
-      else highlight(active + (event.key === "ArrowDown" ? 1 : -1));
+      open();
     } else if (event.key === "Backspace" && !input.value && selected.length) {
       event.preventDefault();
       change(selected.slice(0, -1));
-    } else if (event.key === "Enter" || (parse && event.key === ",")) {
+    } else if (parse && event.key === ",") {
       event.preventDefault();
-      if (event.key === "Enter" || input.value.trim()) add(active);
+      if (input.value.trim()) picker.select();
     }
   };
   if (parse) {
@@ -185,16 +209,13 @@ export function createTokenPicker({
         open();
         return;
       }
-      change([...new Set([...selected, ...ids])]);
+      const merged = [...new Set([...selected, ...ids])];
+      if (merged.length !== selected.length) change(merged);
     };
   }
-  input.onblur = () => {
-    input.value = "";
-    close();
-  };
+  input.onblur = close;
   control.onclick = (event) => {
-    if (event.target.closest("a, button")) return;
-    focusInput();
+    if (!event.target.closest("a, button")) focusInput();
   };
   renderTags();
   return { root, close };

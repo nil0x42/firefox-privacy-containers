@@ -10,9 +10,6 @@ export function createOptionsState() {
     config: defaultConfig,
     containers: [],
     iconChoices: [],
-    openContainerIdentityPopoverAnchorRect: null,
-    openContainerIdentityPopoverCookieStoreId: "",
-    openContainerIdentityPopoverPlacement: null,
     pendingInteractions: {
       containers: { reorder: null, scrollAnchor: null, insert: null },
       proxies: { reorder: null, scrollAnchor: null, insert: null },

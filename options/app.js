@@ -20,6 +20,7 @@ import {
   createHelp,
   createInput,
   createPanel,
+  element,
   requestDecision,
   createSelect,
   createTextarea,
@@ -27,38 +28,9 @@ import {
 } from "./dom.js";
 import { createTokenPicker, getContainerChoices } from "./picker.js";
 import { createSiteData } from "./site-data.js";
-import { setSvgIcon as setIcon } from "../ui/icons.js";
-
-const ICON_SVG_BY_NAME = {
-  fingerprint:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6v1a1 1 0 0 0 2 0V9a4 4 0 0 1 8 0v1a1 1 0 0 0 2 0V9a6 6 0 0 0-6-6Zm0 4a2 2 0 0 0-2 2v2.5a7.5 7.5 0 0 1-3.1 6.1 1 1 0 1 0 1.2 1.6A9.5 9.5 0 0 0 12 11.5V9a2 2 0 0 0 0-2Zm4 6a1 1 0 0 0-1 1 9.2 9.2 0 0 1-2.2 6 1 1 0 1 0 1.5 1.3A11.2 11.2 0 0 0 17 14a1 1 0 0 0-1-1Zm-8.4.7a1 1 0 0 0-1 1 10.6 10.6 0 0 1-.8 2.7 1 1 0 0 0 1.8.8 12.6 12.6 0 0 0 1-3.2 1 1 0 0 0-1-1.3Z" fill="currentColor"/></svg>',
-  briefcase:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4a2 2 0 0 0-2 2v2H5a2 2 0 0 0-2 2v2h18v-2a2 2 0 0 0-2-2h-2V6a2 2 0 0 0-2-2H9Zm6 4H9V6h6v2Zm6 6H3v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-4ZM13 15v1a1 1 0 0 1-2 0v-1h2Z" fill="currentColor"/></svg>',
-  dollar:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3a1 1 0 1 0-2 0v1.1A4.5 4.5 0 0 0 11 13h2a2.5 2.5 0 1 1 0 5H8a1 1 0 1 0 0 2h3v1a1 1 0 1 0 2 0v-1.1A4.5 4.5 0 0 0 13 11h-2a2.5 2.5 0 1 1 0-5h5a1 1 0 1 0 0-2h-3V3Z" fill="currentColor"/></svg>',
-  cart:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a1 1 0 0 0 0 2h1.3l1.7 7.4A2 2 0 0 0 9 16h7a2 2 0 0 0 1.9-1.5L19.7 8H8.4l-.3-1.3A2 2 0 0 0 6.1 5H4Zm5 13a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm8 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z" fill="currentColor"/></svg>',
-  circle:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg>',
-  gift:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 5A2.5 2.5 0 0 0 7 10h4V5H7.5Zm9 0H13v5h4a2.5 2.5 0 1 0-.5-5ZM4 12v7a2 2 0 0 0 2 2h5v-9H4Zm9 9h5a2 2 0 0 0 2-2v-7h-7v9Z" fill="currentColor"/></svg>',
-  vacation:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 14 8-5v3h5.5a2.5 2.5 0 0 0 2.2-1.3l2.3-4.2a1 1 0 1 0-1.8-1l-2.3 4H11V7L3 2v12Zm8 2H8l-2 4h2l1.2-2.2H11V22h2v-4.2h1.8L16 20h2l-2-4h-3Z" fill="currentColor"/></svg>',
-  food:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3a1 1 0 0 0-1 1v6a3 3 0 0 0 2 2.8V21a1 1 0 1 0 2 0v-8.2A3 3 0 0 0 12 10V4a1 1 0 1 0-2 0v5H9V4a1 1 0 1 0-2 0v5H6V4a1 1 0 0 0-1-1Zm10 0a1 1 0 0 0-1 1v7h-1a1 1 0 1 0 0 2h1v8a1 1 0 1 0 2 0V4a1 1 0 0 0-1-1Z" fill="currentColor"/></svg>',
-  fruit:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4c.7-1 1.9-2 4-2a1 1 0 1 1 0 2c-1.5 0-2.1.6-2.5 1.2A7 7 0 1 1 13 4Zm-1 3a5 5 0 1 0 5 5 5 5 0 0 0-5-5Z" fill="currentColor"/></svg>',
-  pet:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 11a2 2 0 1 0-2-2 2 2 0 0 0 2 2Zm10 0a2 2 0 1 0-2-2 2 2 0 0 0 2 2ZM9.5 8a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Zm5 0A1.5 1.5 0 1 0 14.5 5a1.5 1.5 0 0 0 0 3ZM12 20c3.5 0 6-1.7 6-4.1 0-1.4-.8-2.8-2.2-3.8a4.9 4.9 0 0 0-7.6 0C6.8 13.1 6 14.5 6 15.9 6 18.3 8.5 20 12 20Z" fill="currentColor"/></svg>',
-  tree:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 6.5 10H10l-3 4H11l-2 3h2v5h2v-5h2l-2-3h4l-3-4h3.5L12 2Z" fill="currentColor"/></svg>',
-  chill:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5a1 1 0 0 1 1 1v5H7V6a1 1 0 0 1 1-1Zm8 0a1 1 0 0 1 1 1v5h-2V6a1 1 0 0 1 1-1ZM5 13h14v2h-1v3a2 2 0 0 1-2 2h-1v-4H9v4H8a2 2 0 0 1-2-2v-3H5v-2Z" fill="currentColor"/></svg>',
-  fence:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h2v3h2V3h2v3h2V3h2v3h2V3h2v18h-2v-5h-2v5h-2v-5h-2v5H9v-5H7v5H5V3Zm2 5v2h2V8H7Zm4 0v2h2V8h-2Zm4 0v2h2V8h-2Z" fill="currentColor"/></svg>',
-  default:
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9Zm0 2a7 7 0 1 1-7 7 7 7 0 0 1 7-7Z" fill="currentColor"/></svg>',
-};
+import { closeAppearance, createAppearance, paintIdentity } from "./appearance.js";
+import { createProxyPicker, getProxyChoices } from "./proxy-picker.js";
+import { MOVE_DOWN_ICON_SVG, setSvgIcon as setIcon } from "../ui/icons.js";
 
 const TRASH_ICON_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l1 2h4v2H4V5h4l1-2Zm-2 6h2v9H7V9Zm4 0h2v9h-2V9Zm4 0h2v9h-2V9Z" fill="currentColor"/></svg>';
@@ -68,8 +40,6 @@ const KEYBOARD_ICON_SVG =
   '<svg viewBox="0 0 640 640" aria-hidden="true"><path d="M96 128C60.7 128 32 156.7 32 192L32 448C32 483.3 60.7 512 96 512L544 512C579.3 512 608 483.3 608 448L608 192C608 156.7 579.3 128 544 128L96 128zM112 192L144 192C152.8 192 160 199.2 160 208L160 240C160 248.8 152.8 256 144 256L112 256C103.2 256 96 248.8 96 240L96 208C96 199.2 103.2 192 112 192zM96 304C96 295.2 103.2 288 112 288L144 288C152.8 288 160 295.2 160 304L160 336C160 344.8 152.8 352 144 352L112 352C103.2 352 96 344.8 96 336L96 304zM208 192L240 192C248.8 192 256 199.2 256 208L256 240C256 248.8 248.8 256 240 256L208 256C199.2 256 192 248.8 192 240L192 208C192 199.2 199.2 192 208 192zM192 304C192 295.2 199.2 288 208 288L240 288C248.8 288 256 295.2 256 304L256 336C256 344.8 248.8 352 240 352L208 352C199.2 352 192 344.8 192 336L192 304zM208 384L432 384C440.8 384 448 391.2 448 400L448 432C448 440.8 440.8 448 432 448L208 448C199.2 448 192 440.8 192 432L192 400C192 391.2 199.2 384 208 384zM288 208C288 199.2 295.2 192 304 192L336 192C344.8 192 352 199.2 352 208L352 240C352 248.8 344.8 256 336 256L304 256C295.2 256 288 248.8 288 240L288 208zM304 288L336 288C344.8 288 352 295.2 352 304L352 336C352 344.8 344.8 352 336 352L304 352C295.2 352 288 344.8 288 336L288 304C288 295.2 295.2 288 304 288zM384 208C384 199.2 391.2 192 400 192L432 192C440.8 192 448 199.2 448 208L448 240C448 248.8 440.8 256 432 256L400 256C391.2 256 384 248.8 384 240L384 208zM400 288L432 288C440.8 288 448 295.2 448 304L448 336C448 344.8 440.8 352 432 352L400 352C391.2 352 384 344.8 384 336L384 304C384 295.2 391.2 288 400 288zM480 208C480 199.2 487.2 192 496 192L528 192C536.8 192 544 199.2 544 208L544 240C544 248.8 536.8 256 528 256L496 256C487.2 256 480 248.8 480 240L480 208zM496 288L528 288C536.8 288 544 295.2 544 304L544 336C544 344.8 536.8 352 528 352L496 352C487.2 352 480 344.8 480 336L480 304C480 295.2 487.2 288 496 288z" fill="currentColor"/></svg>';
 const MOVE_UP_ICON_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5 6 11h4v8h4v-8h4l-6-6Z" fill="currentColor"/></svg>';
-const MOVE_DOWN_ICON_SVG =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 19 6-6h-4V5h-4v8H6l6 6Z" fill="currentColor"/></svg>';
 const ADD_ICON_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a1 1 0 0 1 1 1v6h6a1 1 0 1 1 0 2h-6v6a1 1 0 1 1-2 0v-6H5a1 1 0 1 1 0-2h6V5a1 1 0 0 1 1-1Z" fill="currentColor"/></svg>';
 const EXPORT_ICON_SVG =
@@ -116,12 +86,10 @@ const CARD_COLLECTION_BY_TAB_ID = Object.freeze({
 const state = createOptionsState();
 let siteData = null;
 
-let containerIdentityPopoverFrame = 0;
 let navigationHighlightTimer = 0;
 let pendingNavigationHighlight = null;
 let stickyHeaderMeasureFrame = 0;
 const CARD_TITLE_MIN_WIDTH = 112;
-const CONTAINER_PROXY_PREFIX_LABEL = "Proxy";
 
 function getOptionsAppRoot() {
   return document.getElementById("app");
@@ -454,7 +422,7 @@ async function navigateToOptionsTarget(target, updateLocation = false) {
     }
     siteData = null;
   }
-  closeContainerIdentityPopover();
+  closeAppearance();
   state.activeTab = target.tabId;
   if (updateLocation) {
     setOptionsLocation(target.tabId, target.targetId);
@@ -597,26 +565,7 @@ const {
 });
 
 function createButton(label, handler, className) {
-  return actionButton(label, async () => {
-    clearStatus();
-
-    try {
-      await handler();
-    } catch (error) {
-      setStatus(error.message, true);
-    }
-  }, className);
-}
-
-function createIconButton(title, svgMarkup, handler, className) {
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = className || "icon-button";
-  button.classList.add("card-top-actionable");
-  button.title = title;
-  button.setAttribute("aria-label", title);
-  setIcon(button, svgMarkup);
-  button.onclick = async (event) => {
+  return actionButton(label, async (event) => {
     clearStatus();
 
     try {
@@ -624,7 +573,15 @@ function createIconButton(title, svgMarkup, handler, className) {
     } catch (error) {
       setStatus(error.message, true);
     }
-  };
+  }, className);
+}
+
+function createIconButton(title, svgMarkup, handler, className) {
+  const button = createButton("", handler, className || "icon-button");
+  button.classList.add("card-top-actionable");
+  button.title = title;
+  button.setAttribute("aria-label", title);
+  setIcon(button, svgMarkup);
   return button;
 }
 
@@ -758,507 +715,8 @@ function createPasswordField(value, placeholder) {
   };
 }
 
-function createProxyPickerEntry(proxy) {
-  const proxyStatus = Shared.getProxyStatus(proxy);
-  const endpoint = Shared.getProxyEndpointLabel(proxy);
-  const fallbackTitle = proxyStatus.isActivable
-    ? endpoint
-    : proxy.title || `${Shared.getProxyTypeLabel(proxy.type)} draft`;
-
-  return {
-    proxyId: proxy.id,
-    title: proxy.title || fallbackTitle,
-    detail: proxyStatus.isActivable
-      ? proxy.title
-        ? endpoint
-        : `${Shared.getProxyTypeLabel(proxy.type)} proxy`
-      : proxyStatus.reason,
-    kind: proxyStatus.isActivable ? "proxy" : "draft",
-    selectable: proxyStatus.isActivable,
-    searchText: [
-      proxy.title,
-      proxy.type,
-      proxy.host,
-      String(proxy.port || ""),
-      endpoint,
-      Shared.getProxyDisplayName(proxy),
-      proxyStatus.reason,
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase(),
-  };
-}
-
-function getProxyPickerEntries(selectedProxyId) {
-  const entries = [
-    {
-      proxyId: "",
-      title: "No proxy",
-      detail: "Direct connection. Requests stay untouched.",
-      kind: "direct",
-      selectable: true,
-      searchText: "no proxy direct none off disabled bypass",
-    },
-    ...state.config.proxies.map((proxy) => createProxyPickerEntry(proxy)),
-  ];
-
-  if (
-    selectedProxyId &&
-    !state.config.proxies.some((proxy) => proxy.id === selectedProxyId)
-  ) {
-    entries.push({
-      proxyId: selectedProxyId,
-      title: "Missing proxy",
-      detail: `Saved reference "${selectedProxyId}" no longer exists. Requests are blocked until fixed or removed.`,
-      kind: "invalid",
-      selectable: false,
-      searchText: `missing proxy invalid ${selectedProxyId}`.toLowerCase(),
-    });
-  }
-
-  return entries;
-}
-
-function shouldShowContainerProxyPrefix(entry) {
-  return entry?.kind !== "direct";
-}
-
-function createContainerProxyEntryCopy(className) {
-  const copy = document.createElement("span");
-  copy.className = className;
-
-  const mainRow = document.createElement("span");
-  mainRow.className = "container-proxy-entry-main-row";
-  copy.appendChild(mainRow);
-
-  const prefix = document.createElement("span");
-  prefix.className = "container-proxy-entry-prefix";
-  prefix.textContent = CONTAINER_PROXY_PREFIX_LABEL;
-  mainRow.appendChild(prefix);
-
-  const title = document.createElement("span");
-  title.className = "container-proxy-entry-title";
-  mainRow.appendChild(title);
-
-  const detail = document.createElement("span");
-  detail.className = "container-proxy-entry-detail";
-  copy.appendChild(detail);
-
-  return {
-    root: copy,
-    prefix,
-    title,
-    detail,
-  };
-}
-
-function syncContainerProxyEntryCopy(parts, entry) {
-  const showPrefix = shouldShowContainerProxyPrefix(entry);
-  parts.prefix.hidden = !showPrefix;
-  parts.root.classList.toggle("has-prefix", showPrefix);
-  parts.title.textContent = entry.title;
-  parts.title.title = entry.title;
-  parts.detail.textContent = entry.detail;
-  parts.detail.title = entry.detail;
-}
-
-function syncContainerProxyTriggerState(trigger, entry) {
-  trigger.classList.toggle("is-direct", entry.kind === "direct");
-  trigger.classList.toggle("has-proxy", entry.kind === "proxy");
-  trigger.classList.toggle("is-draft", entry.kind === "draft");
-  trigger.classList.toggle("is-invalid", entry.kind === "invalid");
-}
-
-function syncContainerProxyOptionState(option, entry) {
-  option.classList.toggle("is-direct-option", entry.kind === "direct");
-  option.classList.toggle("is-draft-option", entry.kind === "draft");
-  option.classList.toggle("is-invalid-option", entry.kind === "invalid");
-  option.classList.toggle("is-unavailable-option", !entry.selectable);
-}
-
-function createContainerProxyPicker(selectedProxyId, onChange) {
-  const picker = document.createElement("div");
-  picker.className = "picker-shell container-proxy-picker";
-
-  const trigger = document.createElement("button");
-  trigger.type = "button";
-  trigger.className = "container-proxy-trigger";
-  trigger.setAttribute("aria-label", "Select proxy for this container");
-  trigger.setAttribute("aria-haspopup", "listbox");
-  picker.appendChild(trigger);
-
-  const triggerCopy = createContainerProxyEntryCopy("container-proxy-trigger-copy");
-  trigger.appendChild(triggerCopy.root);
-
-  const triggerSide = document.createElement("span");
-  triggerSide.className = "container-proxy-trigger-side";
-  trigger.appendChild(triggerSide);
-
-  const triggerIcon = document.createElement("span");
-  triggerIcon.className = "container-proxy-trigger-icon";
-  setIcon(triggerIcon, MOVE_DOWN_ICON_SVG);
-  triggerSide.appendChild(triggerIcon);
-
-  const panel = document.createElement("div");
-  panel.className = "picker-popover";
-  picker.appendChild(panel);
-
-  const searchBar = document.createElement("div");
-  searchBar.className = "picker-toolbar";
-  panel.appendChild(searchBar);
-
-  const searchInput = createInput("", "Search proxies...");
-  searchInput.className = "picker-search-input";
-  searchInput.autocomplete = "off";
-  searchInput.spellcheck = false;
-  searchInput.setAttribute("aria-label", "Search proxies");
-  searchBar.appendChild(searchInput);
-
-  const createProxyButton = createButton("Create new proxy", async () => {
-    setOpen(false);
-    try {
-      await createProxyAndFocus({ activateTab: true });
-    } catch (error) {
-      setStatus(error.message, true);
-    }
-  });
-  createProxyButton.classList.add("picker-create-button");
-  searchBar.appendChild(createProxyButton);
-
-  const optionList = document.createElement("div");
-  const listboxId = createId(
-    `container-proxy-list-${selectedProxyId || "direct"}`,
-  );
-  optionList.className = "picker-option-list";
-  optionList.id = listboxId;
-  optionList.setAttribute("role", "listbox");
-  panel.appendChild(optionList);
-
-  let currentProxyId = selectedProxyId || "";
-  let activeProxyId = currentProxyId;
-  let isOpen = false;
-  let activeOptionNode = null;
-  let visibleEntries = [];
-  const optionByProxyId = new Map();
-
-  function getCurrentEntry() {
-    return (
-      getProxyPickerEntries(currentProxyId).find(
-        (item) => item.proxyId === currentProxyId,
-      ) || getProxyPickerEntries(currentProxyId)[0]
-    );
-  }
-
-
-  function handleDocumentPointerDown(event) {
-    if (!picker.contains(event.target)) {
-      setOpen(false);
-    }
-  }
-
-  function getVisibleEntries() {
-    const entries = getProxyPickerEntries(currentProxyId);
-    const filterNeedle = searchInput.value.trim().toLowerCase();
-    if (!filterNeedle) {
-      return entries;
-    }
-
-    return entries.filter(
-      (entry) =>
-        entry.kind === "direct" ||
-        entry.title.toLowerCase().includes(filterNeedle) ||
-        entry.detail.toLowerCase().includes(filterNeedle) ||
-        entry.searchText.includes(filterNeedle),
-    );
-  }
-
-  function ensureActiveEntry(entries) {
-    visibleEntries = entries;
-    if (!entries.length) {
-      activeProxyId = "";
-      searchInput.removeAttribute("aria-activedescendant");
-      return;
-    }
-
-    if (!entries.some((entry) => entry.proxyId === activeProxyId)) {
-      activeProxyId = entries.some((entry) => entry.proxyId === currentProxyId)
-        ? currentProxyId
-        : (entries.find((entry) => entry.selectable) || entries[0]).proxyId;
-    }
-  }
-
-  function syncTrigger() {
-    const entry = getCurrentEntry();
-    syncContainerProxyTriggerState(trigger, entry);
-    syncContainerProxyEntryCopy(triggerCopy, entry);
-  }
-
-  function syncActiveOptionDom() {
-    if (activeOptionNode) {
-      activeOptionNode.classList.remove("is-active");
-    }
-
-    activeOptionNode = optionByProxyId.get(activeProxyId || "") || null;
-    if (activeOptionNode) {
-      activeOptionNode.classList.add("is-active");
-      searchInput.setAttribute("aria-activedescendant", activeOptionNode.id);
-    } else {
-      searchInput.removeAttribute("aria-activedescendant");
-    }
-  }
-
-  function renderOptions() {
-    const entries = getVisibleEntries();
-    ensureActiveEntry(entries);
-
-    trigger.setAttribute("aria-expanded", isOpen ? "true" : "false");
-    trigger.setAttribute("aria-controls", listboxId);
-    optionList.textContent = "";
-    optionByProxyId.clear();
-    activeOptionNode = null;
-
-    if (!entries.length) {
-      const empty = document.createElement("div");
-      empty.className = "picker-empty";
-      empty.textContent = "No matching proxies";
-      optionList.appendChild(empty);
-      searchInput.removeAttribute("aria-activedescendant");
-      return;
-    }
-
-    entries.forEach((entry) => {
-      const option = document.createElement("button");
-      option.type = "button";
-      option.className =
-        entry.proxyId === activeProxyId
-          ? "container-proxy-option is-active"
-          : "container-proxy-option";
-      syncContainerProxyOptionState(option, entry);
-      option.id = `${listboxId}-${entry.proxyId || "direct"}`;
-      option.setAttribute("role", "option");
-      option.setAttribute(
-        "aria-selected",
-        entry.proxyId === currentProxyId ? "true" : "false",
-      );
-      option.setAttribute("aria-disabled", entry.selectable ? "false" : "true");
-      option.disabled = !entry.selectable;
-
-      const copy = createContainerProxyEntryCopy("container-proxy-option-copy");
-      syncContainerProxyEntryCopy(copy, entry);
-      option.appendChild(copy.root);
-
-      const marker = document.createElement("span");
-      marker.className = "container-proxy-option-marker";
-      marker.textContent =
-        entry.proxyId === currentProxyId
-          ? entry.selectable
-            ? "Selected"
-            : "Blocking"
-          : entry.selectable
-            ? ""
-            : "Unavailable";
-      option.appendChild(marker);
-
-      option.onmousedown = (event) => {
-        event.preventDefault();
-      };
-      option.onmouseenter = () => {
-        activeProxyId = entry.proxyId;
-        syncActiveOptionDom();
-      };
-      option.onclick = () => {
-        if (!entry.selectable) {
-          return;
-        }
-        if (currentProxyId !== entry.proxyId) {
-          currentProxyId = entry.proxyId;
-          onChange(currentProxyId);
-        }
-        setOpen(false);
-        syncTrigger();
-        trigger.focus();
-      };
-
-      optionList.appendChild(option);
-      optionByProxyId.set(entry.proxyId || "", option);
-    });
-
-    syncActiveOptionDom();
-  }
-
-  function setOpen(nextOpen, seedValue) {
-    isOpen = Boolean(nextOpen);
-    picker.classList.toggle("is-open", isOpen);
-    if (isOpen) {
-      window.addEventListener("pointerdown", handleDocumentPointerDown, true);
-    } else {
-      window.removeEventListener("pointerdown", handleDocumentPointerDown, true);
-    }
-    if (!isOpen) {
-      searchInput.value = "";
-      activeProxyId = currentProxyId;
-    } else if (typeof seedValue === "string") {
-      searchInput.value = seedValue;
-      activeProxyId = currentProxyId;
-    }
-    renderOptions();
-  }
-
-  function moveActiveProxy(step) {
-    const entries = visibleEntries;
-    if (!entries.length) {
-      activeProxyId = "";
-      syncActiveOptionDom();
-      return;
-    }
-
-    const currentIndex = entries.findIndex((entry) => entry.proxyId === activeProxyId);
-    const baseIndex = currentIndex === -1 ? 0 : currentIndex;
-    const nextIndex = (baseIndex + step + entries.length) % entries.length;
-    activeProxyId = entries[nextIndex].proxyId;
-    syncActiveOptionDom();
-  }
-
-  function selectActiveProxy() {
-    const entries = visibleEntries;
-    if (!entries.length) {
-      return;
-    }
-
-    const entry =
-      entries.find((item) => item.proxyId === activeProxyId) || entries[0];
-    if (!entry.selectable) {
-      return;
-    }
-    if (currentProxyId !== entry.proxyId) {
-      currentProxyId = entry.proxyId;
-      onChange(currentProxyId);
-    }
-    setOpen(false);
-    syncTrigger();
-    trigger.focus();
-  }
-
-  trigger.onclick = () => {
-    setOpen(!isOpen);
-    if (!isOpen) {
-      searchInput.focus();
-    }
-  };
-
-  trigger.onkeydown = (event) => {
-    if (event.key === "Escape" && isOpen) {
-      event.preventDefault();
-      setOpen(false);
-      trigger.focus();
-      return;
-    }
-
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      setOpen(true);
-      if (event.key === "ArrowUp") {
-        moveActiveProxy(-1);
-      }
-      searchInput.focus();
-      return;
-    }
-
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      setOpen(!isOpen);
-      if (!isOpen) {
-        searchInput.focus();
-      }
-      return;
-    }
-
-    if (
-      event.key.length === 1 &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !event.altKey
-    ) {
-      event.preventDefault();
-      setOpen(true, event.key);
-      searchInput.focus();
-      searchInput.setSelectionRange(searchInput.value.length, searchInput.value.length);
-    }
-  };
-
-  searchInput.oninput = () => {
-    activeProxyId = "";
-    renderOptions();
-  };
-
-  searchInput.onkeydown = (event) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      setOpen(false);
-      trigger.focus();
-      return;
-    }
-
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      moveActiveProxy(1);
-      return;
-    }
-
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      moveActiveProxy(-1);
-      return;
-    }
-
-    if (event.key === "Home") {
-      event.preventDefault();
-      const entries = visibleEntries;
-      if (entries.length) {
-        activeProxyId = entries[0].proxyId;
-        syncActiveOptionDom();
-      }
-      return;
-    }
-
-    if (event.key === "End") {
-      event.preventDefault();
-      const entries = visibleEntries;
-      if (entries.length) {
-        activeProxyId = entries[entries.length - 1].proxyId;
-        syncActiveOptionDom();
-      }
-      return;
-    }
-
-    if (event.key === "Enter") {
-      event.preventDefault();
-      selectActiveProxy();
-    }
-  };
-
-  picker.onfocusout = () => {
-    window.setTimeout(() => {
-      if (!picker.contains(document.activeElement)) {
-        setOpen(false);
-      }
-    }, 0);
-  };
-
-  syncTrigger();
-  renderOptions();
-  return {
-    root: picker,
-    getValue: () => currentProxyId,
-  };
-}
-
 function createNote(text, className) {
-  const note = document.createElement("p");
-  note.className = className || "muted";
-  note.textContent = text;
-  return note;
+  return element("p", className || "muted", text);
 }
 
 function createEmptyState(title, description) {
@@ -1556,12 +1014,6 @@ function createContainerReferenceTag({
     tag.classList.add(className);
   }
 
-  if (color) {
-    tag.style.setProperty("--tag-accent", getColorCode(color));
-  } else {
-    tag.style.removeProperty("--tag-accent");
-  }
-
   let content = tag;
   if (href && !missing) {
     content = document.createElement("a");
@@ -1577,13 +1029,8 @@ function createContainerReferenceTag({
   if (iconUrl || icon) {
     const badge = document.createElement("span");
     badge.className = "host-rule-tag-icon host-rule-tag-glyph";
-    badge.style.color =
-      cookieStoreId === Shared.FIREFOX_DEFAULT_CONTAINER
-        ? "var(--brand-strong)"
-        : color
-          ? getColorCode(color)
-          : "var(--text-muted)";
-    setIconGlyph(badge, icon, iconUrl);
+    paintIdentity(badge, { icon, iconUrl, color, isDefault: cookieStoreId === Shared.FIREFOX_DEFAULT_CONTAINER }, state);
+    if (color) tag.style.setProperty("--tag-accent", badge.style.color);
     content.appendChild(badge);
   }
 
@@ -1779,344 +1226,6 @@ function syncShortcutCaptureField(input, clearButton, shortcutValue) {
   input.value = value;
   input.parentElement?.classList.toggle("is-empty", !value);
   clearButton.disabled = !value;
-}
-
-function formatChoiceLabel(value) {
-  return String(value || "")
-    .split(/[-_\s]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
-function setIconGlyph(target, icon, iconUrl = "") {
-  const svgMarkup = ICON_SVG_BY_NAME[icon];
-  if (svgMarkup) {
-    setIcon(target, svgMarkup);
-    return;
-  }
-
-  const discoveredIconUrl =
-    iconUrl ||
-    state.iconChoices.find((choice) => choice.icon === icon)?.iconUrl ||
-    "";
-  if (discoveredIconUrl) {
-    const image = target.ownerDocument.createElement("img");
-    image.src = discoveredIconUrl;
-    image.alt = "";
-    target.replaceChildren(image);
-    return;
-  }
-
-  setIcon(target, ICON_SVG_BY_NAME.circle);
-}
-
-function isContainerAppearanceEditable(container) {
-  return Boolean(
-    container &&
-      !container.isDefault &&
-      container.cookieStoreId !== Shared.FIREFOX_DEFAULT_CONTAINER,
-  );
-}
-
-function createContainerIdentityPopover(
-  selectedIcon,
-  selectedColor,
-  onColorChange,
-  onIconChange,
-) {
-  const root = document.createElement("div");
-  root.className = "container-identity-popover";
-  root.hidden = true;
-  root.setAttribute("role", "dialog");
-  root.setAttribute("aria-label", "Container appearance");
-
-  const title = document.createElement("div");
-  title.className = "container-identity-popover-title";
-  title.textContent = "Container appearance";
-  root.appendChild(title);
-
-  const colorSection = document.createElement("section");
-  colorSection.className = "container-identity-popover-section";
-  const colorLabel = document.createElement("div");
-  colorLabel.className = "container-identity-popover-label";
-  colorLabel.textContent = "Color";
-  colorSection.appendChild(colorLabel);
-
-  const colorGrid = document.createElement("div");
-  colorGrid.className = "container-identity-color-grid";
-  colorSection.appendChild(colorGrid);
-  root.appendChild(colorSection);
-
-  const iconSection = document.createElement("section");
-  iconSection.className = "container-identity-popover-section";
-  const iconLabel = document.createElement("div");
-  iconLabel.className = "container-identity-popover-label";
-  iconLabel.textContent = "Icon";
-  iconSection.appendChild(iconLabel);
-
-  const iconGrid = document.createElement("div");
-  iconGrid.className = "container-identity-icon-grid";
-  iconSection.appendChild(iconGrid);
-  root.appendChild(iconSection);
-
-  const colorButtons = [];
-  const iconButtons = [];
-  let currentColor = selectedColor;
-  let currentIcon = selectedIcon;
-
-  function syncColor(nextColor) {
-    currentColor = nextColor;
-    colorButtons.forEach(({ button, value }) => {
-      const selected = value === currentColor;
-      button.classList.toggle("selected", selected);
-      button.setAttribute("aria-pressed", selected ? "true" : "false");
-    });
-  }
-
-  function syncIcon(nextIcon) {
-    currentIcon = nextIcon;
-    iconButtons.forEach(({ button, value }) => {
-      const selected = value === currentIcon;
-      button.classList.toggle("selected", selected);
-      button.setAttribute("aria-pressed", selected ? "true" : "false");
-    });
-  }
-
-  state.colorChoices.forEach((entry) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "container-identity-color-option";
-    button.title = formatChoiceLabel(entry.color);
-    button.setAttribute("aria-label", formatChoiceLabel(entry.color));
-
-    const swatch = document.createElement("span");
-    swatch.className = "container-identity-color-swatch";
-    swatch.style.backgroundColor = entry.colorCode || getColorCode(entry.color);
-
-    button.appendChild(swatch);
-    button.onclick = () => {
-      syncColor(entry.color);
-      onColorChange(entry.color);
-    };
-
-    colorButtons.push({ button, value: entry.color });
-    colorGrid.appendChild(button);
-  });
-
-  state.iconChoices.forEach((entry) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "container-identity-icon-option";
-    button.title = formatChoiceLabel(entry.icon);
-    button.setAttribute("aria-label", formatChoiceLabel(entry.icon));
-
-    const glyph = document.createElement("span");
-    glyph.className = "container-identity-icon-glyph";
-    setIconGlyph(glyph, entry.icon, entry.iconUrl);
-
-    button.appendChild(glyph);
-    button.onclick = () => {
-      syncIcon(entry.icon);
-      onIconChange(entry.icon);
-    };
-
-    iconButtons.push({ button, value: entry.icon });
-    iconGrid.appendChild(button);
-  });
-
-  syncColor(selectedColor);
-  syncIcon(selectedIcon);
-
-  return {
-    root,
-    syncSelection(nextIcon, nextColor) {
-      if (typeof nextColor === "string") {
-        syncColor(nextColor);
-      }
-      if (typeof nextIcon === "string") {
-        syncIcon(nextIcon);
-      }
-    },
-  };
-}
-
-function getContainerIdentityElements(cookieStoreId) {
-  if (!cookieStoreId) {
-    return null;
-  }
-
-  const card = document.querySelector(
-    `.container-card[data-cookie-store-id="${CSS.escape(cookieStoreId)}"]`,
-  );
-  if (!card) {
-    return null;
-  }
-
-  return {
-    card,
-    main: card.querySelector(".card-header-main"),
-    trigger: card.querySelector(".identity-trigger"),
-    popover: card.querySelector(".container-identity-popover"),
-  };
-}
-
-function syncContainerIdentityPopoverDomState(elements, isOpen) {
-  if (!elements) {
-    return;
-  }
-
-  elements.card?.classList.toggle("has-open-container-identity-popover", isOpen);
-  elements.main?.classList.toggle("has-open-popover", isOpen);
-
-  if (elements.trigger) {
-    elements.trigger.setAttribute("aria-expanded", isOpen ? "true" : "false");
-  }
-
-  if (elements.popover) {
-    elements.popover.hidden = !isOpen;
-    elements.popover.classList.toggle("is-open", isOpen);
-
-    if (!isOpen) {
-      elements.popover.classList.remove("is-above");
-      elements.popover.style.removeProperty("--identity-popover-shift-x");
-    }
-  }
-}
-
-function scheduleContainerIdentityPopoverReposition() {
-  if (containerIdentityPopoverFrame) {
-    return;
-  }
-
-  containerIdentityPopoverFrame = window.requestAnimationFrame(() => {
-    repositionOpenContainerIdentityPopover();
-  });
-}
-
-function repositionOpenContainerIdentityPopover() {
-  containerIdentityPopoverFrame = 0;
-
-  const cookieStoreId = state.openContainerIdentityPopoverCookieStoreId;
-  if (!cookieStoreId) {
-    state.openContainerIdentityPopoverAnchorRect = null;
-    return;
-  }
-
-  const elements = getContainerIdentityElements(cookieStoreId);
-  if (!elements || !elements.trigger || !elements.popover) {
-    closeContainerIdentityPopover();
-    return;
-  }
-
-  if (elements.popover.hidden) {
-    syncContainerIdentityPopoverDomState(elements, true);
-  }
-
-  const triggerRect = elements.trigger.getBoundingClientRect();
-  const popoverRect = elements.popover.getBoundingClientRect();
-  const viewportWidth = document.documentElement.clientWidth;
-  const viewportHeight = window.innerHeight;
-  const horizontalPadding = 12;
-  const verticalPadding = 12;
-  const idealLeft =
-    triggerRect.left + triggerRect.width / 2 - popoverRect.width / 2;
-  const minLeft = horizontalPadding;
-  const maxLeft = Math.max(horizontalPadding, viewportWidth - horizontalPadding - popoverRect.width);
-  const clampedLeft = Math.min(Math.max(idealLeft, minLeft), maxLeft);
-  const shiftX = clampedLeft - idealLeft;
-
-  const availableAbove = triggerRect.top - verticalPadding;
-  const availableBelow = viewportHeight - verticalPadding - triggerRect.bottom;
-  const shouldPlaceAbove =
-    availableBelow < popoverRect.height && availableAbove > availableBelow;
-
-  elements.popover.style.setProperty(
-    "--identity-popover-shift-x",
-    `${Math.round(shiftX)}px`,
-  );
-  elements.popover.classList.toggle("is-above", shouldPlaceAbove);
-  state.openContainerIdentityPopoverPlacement = shouldPlaceAbove
-    ? "above"
-    : "below";
-  state.openContainerIdentityPopoverAnchorRect = {
-    top: triggerRect.top,
-    right: triggerRect.right,
-    bottom: triggerRect.bottom,
-    left: triggerRect.left,
-    width: triggerRect.width,
-    height: triggerRect.height,
-  };
-}
-
-function openContainerIdentityPopover(cookieStoreId) {
-  if (!cookieStoreId || state.openContainerIdentityPopoverCookieStoreId === cookieStoreId) {
-    scheduleContainerIdentityPopoverReposition();
-    return;
-  }
-
-  const openElements = getContainerIdentityElements(
-    state.openContainerIdentityPopoverCookieStoreId,
-  );
-  syncContainerIdentityPopoverDomState(openElements, false);
-
-  state.openContainerIdentityPopoverCookieStoreId = cookieStoreId;
-  state.openContainerIdentityPopoverPlacement = null;
-  const nextElements = getContainerIdentityElements(cookieStoreId);
-  syncContainerIdentityPopoverDomState(nextElements, true);
-  scheduleContainerIdentityPopoverReposition();
-}
-
-function closeContainerIdentityPopover(options) {
-  const restoreFocus = Boolean(options && options.restoreFocus);
-  const cookieStoreId = state.openContainerIdentityPopoverCookieStoreId;
-  if (!cookieStoreId) {
-    return;
-  }
-
-  if (containerIdentityPopoverFrame) {
-    window.cancelAnimationFrame(containerIdentityPopoverFrame);
-    containerIdentityPopoverFrame = 0;
-  }
-
-  const elements = getContainerIdentityElements(cookieStoreId);
-  state.openContainerIdentityPopoverCookieStoreId = "";
-  state.openContainerIdentityPopoverAnchorRect = null;
-  state.openContainerIdentityPopoverPlacement = null;
-  syncContainerIdentityPopoverDomState(elements, false);
-
-  if (restoreFocus && elements?.trigger) {
-    elements.trigger.focus({ preventScroll: true });
-  }
-}
-
-function toggleContainerIdentityPopover(cookieStoreId) {
-  if (state.openContainerIdentityPopoverCookieStoreId === cookieStoreId) {
-    closeContainerIdentityPopover({ restoreFocus: true });
-    return;
-  }
-
-  openContainerIdentityPopover(cookieStoreId);
-}
-
-function syncOpenContainerIdentityPopoverAfterRender() {
-  const cookieStoreId = state.openContainerIdentityPopoverCookieStoreId;
-  if (!cookieStoreId) {
-    return;
-  }
-
-  const elements = getContainerIdentityElements(cookieStoreId);
-  if (!elements || !elements.trigger || !elements.popover) {
-    closeContainerIdentityPopover();
-    return;
-  }
-
-  syncContainerIdentityPopoverDomState(elements, true);
-  elements.popover.classList.toggle(
-    "is-above",
-    state.openContainerIdentityPopoverPlacement === "above",
-  );
-  scheduleContainerIdentityPopoverReposition();
 }
 
 function getCommandByName(commandName) {
@@ -3761,7 +2870,6 @@ async function renderActiveTabContentPreservingScrollPosition() {
   await renderActiveTabContent();
   await nextAnimationFrame();
   window.scrollTo(scrollX, scrollY);
-  scheduleContainerIdentityPopoverReposition();
 }
 
 function discardPendingIdentitySaves() {
@@ -4495,12 +3603,6 @@ function bindHeaderTextarea(
   };
 }
 
-function getColorCode(color) {
-  return (
-    state.colorChoices.find((entry) => entry.color === color)?.colorCode || "#9aa4b2"
-  );
-}
-
 function appendContainerShortcutControls(slotEntry, group, root) {
   if (!slotEntry.supportsShortcuts) {
     root.appendChild(
@@ -4544,9 +3646,13 @@ function createContainerCard(
   index,
   totalCustomContainers,
   ambiguousContainerIds,
+  proxyChoices,
 ) {
   const isDefault = slotEntry.isDefault;
-  const appearanceEditable = isContainerAppearanceEditable(slotEntry);
+  if (!isDefault) {
+    slotEntry.icon ||= state.iconChoices[0]?.icon || "";
+    slotEntry.color ||= state.colorChoices[0]?.color || "";
+  }
   const setting = Shared.getContainerSetting(state.config, slotEntry.cookieStoreId);
   const proxyAssignment = Shared.resolveProxyAssignment(
     state.config,
@@ -4561,37 +3667,16 @@ function createContainerCard(
   header.className = "card-top";
 
   const main = createCardHeaderMain("card-header-main-fill");
-  const identityVisual = document.createElement("div");
-  identityVisual.className = "identity-visual";
-  const identityToken = document.createElement("span");
-  identityToken.className = appearanceEditable
-    ? "identity-token card-top-actionable card-top-persistent-active"
-    : "identity-token";
-  let identityTrigger = null;
-
-  if (appearanceEditable) {
-    identityTrigger = document.createElement("button");
-    identityTrigger.type = "button";
-    identityTrigger.className = "identity-trigger";
-    identityTrigger.title = "Edit container appearance";
-    identityTrigger.setAttribute(
-      "aria-label",
-      `Edit appearance for ${slotEntry.name}`,
-    );
-    identityTrigger.setAttribute("aria-haspopup", "dialog");
-    identityTrigger.setAttribute("aria-expanded", "false");
-    identityTrigger.appendChild(identityToken);
-    identityVisual.appendChild(identityTrigger);
-  } else {
-    identityVisual.appendChild(identityToken);
-  }
-  main.appendChild(identityVisual);
+  main.append(createAppearance(slotEntry, state, () => {
+    headersBlock.sync();
+    saveIdentity(0);
+  }));
 
   const titleRow = createCardHeaderTitleRow();
   const nameInput = createCardTitleInput(slotEntry.name, "Container name", {
     focusId: isDefault ? "" : `container-name:${slotEntry.cookieStoreId}`,
     autoWidthMin: CARD_TITLE_MIN_WIDTH,
-    persistentActive: appearanceEditable,
+    persistentActive: !isDefault,
     disabled: isDefault,
   });
   titleRow.appendChild(nameInput);
@@ -4657,12 +3742,15 @@ function createContainerCard(
 
   card.appendChild(header);
 
-  const proxyPicker = createContainerProxyPicker(setting.proxyId, (nextProxyId) => {
+  const proxyWarning = proxyAssignment.status === "invalid-reference"
+    ? createStatusNote(proxyAssignment.reason, "invalid", false) : null;
+  const proxyPicker = createProxyPicker(proxyChoices, setting.proxyId, (nextProxyId) => {
+    proxyWarning?.remove();
     const nextSetting = ensureContainerSetting(slotEntry.cookieStoreId);
     nextSetting.proxyId = nextProxyId;
     pruneContainerSetting(slotEntry.cookieStoreId);
     scheduleConfigSave(0, "Container saved.");
-  });
+  }, () => createProxyAndFocus({ activateTab: true }).catch((error) => setStatus(error.message, true)));
   const headersTextarea = createTextarea(
     Shared.headersToMultilineText(setting.headers),
     4,
@@ -4670,64 +3758,6 @@ function createContainerCard(
   headersTextarea.placeholder = HEADER_TEXTAREA_PLACEHOLDER;
   const pwnFoxToggle = createCheckbox(setting.pwnFoxColorEnabled);
   pwnFoxToggle.disabled = isDefault;
-  let selectedIcon = slotEntry.icon || state.iconChoices[0]?.icon || "";
-  let selectedColor = slotEntry.color || state.colorChoices[0]?.color || "";
-  let headersBlock = null;
-  const identityPopoverController = appearanceEditable
-    ? createContainerIdentityPopover(
-        selectedIcon,
-        selectedColor,
-        (value) => {
-          selectedColor = value;
-          updateIdentityPreview();
-          saveIdentity(0);
-        },
-        (value) => {
-          selectedIcon = value;
-          updateIdentityPreview();
-          saveIdentity(0);
-        },
-      )
-    : null;
-
-  if (identityPopoverController) {
-    identityVisual.appendChild(identityPopoverController.root);
-  }
-
-  function updateIdentityPreview() {
-    const icon = selectedIcon || slotEntry.icon || "default";
-    setIconGlyph(
-      identityToken,
-      icon,
-      icon === slotEntry.icon ? slotEntry.iconUrl : "",
-    );
-    identityToken.style.color = isDefault
-      ? "var(--brand-strong)"
-      : getColorCode(selectedColor);
-    identityPopoverController?.syncSelection(selectedIcon, selectedColor);
-    headersBlock?.sync();
-  }
-
-  if (identityPopoverController && identityTrigger) {
-    identityTrigger.onclick = (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      toggleContainerIdentityPopover(slotEntry.cookieStoreId);
-    };
-
-    if (state.openContainerIdentityPopoverCookieStoreId === slotEntry.cookieStoreId) {
-      syncContainerIdentityPopoverDomState(
-        {
-          card,
-          main,
-          trigger: identityTrigger,
-          popover: identityPopoverController.root,
-        },
-        true,
-      );
-    }
-  }
-
   const configGrid = document.createElement("div");
   configGrid.className = "config-grid container-config-grid";
 
@@ -4743,19 +3773,17 @@ function createContainerCard(
   const proxyShortcutGroup = createIntrinsicStackGroup(
     "container-proxy-shortcut-group shortcut-list",
   );
-  proxyShortcutGroup.appendChild(proxyPicker.root);
+  proxyShortcutGroup.appendChild(proxyPicker);
   leftStack.appendChild(proxyShortcutGroup);
   appendContainerShortcutControls(slotEntry, proxyShortcutGroup, leftStack);
 
-  if (proxyAssignment.status === "invalid-reference") {
-    leftStack.appendChild(createStatusNote(proxyAssignment.reason, "invalid", false));
-  }
+  if (proxyWarning) leftStack.appendChild(proxyWarning);
   leftColumn.appendChild(leftStack);
 
   const sidePanel = document.createElement("div");
   sidePanel.className = "container-side-panel";
 
-  headersBlock = createContainerHeadersBlock({
+  const headersBlock = createContainerHeadersBlock({
     textarea: headersTextarea,
     headersHelpText:
       "These headers are added on requests sent from this container.",
@@ -4763,7 +3791,7 @@ function createContainerCard(
     pwnFoxHelpText:
       "Add the PwnFox-compatible X-PwnFox-Color header using the selected container color.",
     showPwnFoxToggle: !isDefault,
-    getPwnFoxColorLabel: () => selectedColor || slotEntry.color || "default",
+    getPwnFoxColorLabel: () => slotEntry.color || "default",
   });
   sidePanel.appendChild(headersBlock.root);
 
@@ -4799,16 +3827,13 @@ function createContainerCard(
     identityError.hidden = true;
     identityError.textContent = "";
     slotEntry.name = normalizedName;
-    slotEntry.icon = selectedIcon;
-    slotEntry.color = selectedColor;
-    updateIdentityPreview();
 
     scheduleContainerIdentitySave(
       slotEntry.cookieStoreId,
       {
         name: normalizedName,
-        icon: selectedIcon,
-        color: selectedColor,
+        icon: slotEntry.icon,
+        color: slotEntry.color,
       },
       delay,
     );
@@ -4846,33 +3871,17 @@ function createContainerCard(
     }
   });
 
-  updateIdentityPreview();
   return card;
 }
 
 function renderContainersList(root, containerIntegrity) {
-  const slots = Container.getContainerSlots(state.containers);
-  const ambiguousContainerIds = new Set(containerIntegrity.ambiguousContainerIds);
-
-  root.appendChild(
-    createContainerCard(
-      slots[0],
-      0,
-      state.containers.length,
-      ambiguousContainerIds,
-    ),
-  );
-
-  state.containers.forEach((container, index) => {
-    root.appendChild(
-      createContainerCard(
-        slots[index + 1],
-        index,
-        state.containers.length,
-        ambiguousContainerIds,
-      ),
-    );
-  });
+  const ambiguous = new Set(containerIntegrity.ambiguousContainerIds);
+  const proxyChoices = getProxyChoices(state.config.proxies);
+  for (const slot of Container.getContainerSlots(state.containers)) {
+    root.append(createContainerCard(
+      slot, Math.max(0, slot.slot - 1), state.containers.length, ambiguous, proxyChoices,
+    ));
+  }
 }
 
 function renderContainersTab(root, containerIntegrity) {
@@ -5757,6 +4766,7 @@ async function renderActiveTabContent(target) {
     }
     return;
   }
+  const previousAppearance = closeAppearance();
   layout.textContent = "";
   const containerIntegrity = Shared.getContainerIntegrityReport(
     state.config,
@@ -5765,6 +4775,9 @@ async function renderActiveTabContent(target) {
 
   if (state.activeTab === "containers") {
     renderContainersTab(layout, containerIntegrity);
+    if (previousAppearance) layout.querySelector(
+      `.container-card[data-cookie-store-id="${CSS.escape(previousAppearance)}"] .identity-trigger`,
+    )?.click();
   } else if (state.activeTab === "proxies") {
     renderProxiesTab(layout, containerIntegrity);
   } else if (state.activeTab === "host-rules") {
@@ -5791,7 +4804,7 @@ async function renderActiveTabContent(target) {
     restorePendingFieldFocus();
   }
 
-  syncOpenContainerIdentityPopoverAfterRender();
+
 }
 
 function bindEvents() {
@@ -5821,49 +4834,10 @@ function bindEvents() {
   });
 
   window.addEventListener("pagehide", () => {
-    closeContainerIdentityPopover();
+    closeAppearance();
     flushPendingIdentitySaves().catch(() => undefined);
     flushConfigSave().catch(() => undefined);
   });
-
-  document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape" || !state.openContainerIdentityPopoverCookieStoreId) {
-      return;
-    }
-
-    event.preventDefault();
-    closeContainerIdentityPopover({ restoreFocus: true });
-  });
-
-  document.addEventListener(
-    "pointerdown",
-    (event) => {
-      const cookieStoreId = state.openContainerIdentityPopoverCookieStoreId;
-      if (!cookieStoreId) {
-        return;
-      }
-
-      const elements = getContainerIdentityElements(cookieStoreId);
-      if (!elements || !elements.trigger || !elements.popover) {
-        closeContainerIdentityPopover();
-        return;
-      }
-
-      if (!(event.target instanceof Node)) {
-        return;
-      }
-
-      if (
-        elements.trigger.contains(event.target) ||
-        elements.popover.contains(event.target)
-      ) {
-        return;
-      }
-
-      closeContainerIdentityPopover();
-    },
-    true,
-  );
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "hidden") {
@@ -5873,18 +4847,12 @@ function bindEvents() {
       return;
     }
 
-    closeContainerIdentityPopover();
+    closeAppearance();
     flushPendingIdentitySaves().catch(() => undefined);
     flushConfigSave().catch(() => undefined);
   });
 
-  const handleWindowResize = () => {
-    scheduleContainerIdentityPopoverReposition();
-    scheduleStickyHeaderMetrics();
-  };
-
-  window.addEventListener("scroll", scheduleContainerIdentityPopoverReposition, true);
-  window.addEventListener("resize", handleWindowResize);
+  window.addEventListener("resize", scheduleStickyHeaderMetrics);
   window.addEventListener("hashchange", () => {
     const target = OptionsUi.parseOptionsTarget(window.location.hash);
     if (!target) {

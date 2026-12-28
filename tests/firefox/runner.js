@@ -198,6 +198,25 @@ try {
       return candidate?.document.querySelector(`[data-cookie-store-id="${admin.cookieStoreId}"]`) && candidate;
     }, "options container cards");
     equal([...view.document.querySelectorAll(".card-title-input")].some((input) => input.value === "Test admin"), true, "live container name");
+    const card = () => view.document.querySelector(`[data-cookie-store-id="${admin.cookieStoreId}"]`);
+    const query = (selector) => card().querySelector(selector);
+    equal(view.document.querySelector(".container-proxy-option"), null, "proxy menus start empty");
+    equal(view.document.querySelector(".container-identity-popover"), null, "appearance menus start empty");
+    query(".container-proxy-trigger").click();
+    equal(query('.container-proxy-option[aria-selected="true"] .container-proxy-entry-title').textContent,
+      "Local test proxy", "active proxy");
+    query(".picker-search-input").dispatchEvent(new view.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    equal(query(".container-proxy-option"), null, "closed menu released");
+    query(".identity-trigger").click();
+    const color = query(".container-identity-color-option:not(.selected)");
+    const expectedColor = color.title.toLowerCase();
+    color.click();
+    await waitFor(async () => (await browser.contextualIdentities.get(admin.cookieStoreId)).color === expectedColor,
+      "container color saved");
+    await waitFor(() => !color.isConnected && query(".container-identity-color-option.selected")?.title === color.title,
+      "appearance menu stays open after save");
+    query(".identity-trigger").click();
+    equal(query(".container-identity-popover"), null, "appearance menu released");
     for (const [title, section, selector] of [["Proxies", "proxies", ".proxy-card"], ["Host Rules", "host-rules", ".host-rule-card"]]) {
       const button = [...view.document.querySelectorAll(".tab-button")].find((node) => node.textContent.includes(title));
       equal(Boolean(button), true, `${title} tab`);

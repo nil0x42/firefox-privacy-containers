@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { JSDOM } from "jsdom";
+import { closeAppearance, createAppearance } from "../options/appearance.js";
+import { createProxyPicker, getProxyChoices } from "../options/proxy-picker.js";
 import {
   createCheckbox,
   createField,
@@ -53,4 +55,106 @@ test("builds reusable options form controls", () => {
     delete globalThis.document;
     delete globalThis.window;
   }
+});
+
+test("proxy menus build options on demand and share mouse and keyboard selection", (t) => {
+  const { window } = new JSDOM("<!doctype html><button>Outside</button>");
+  const { document } = window;
+  globalThis.document = window.document;
+  t.after(() => {
+    window.close();
+    delete globalThis.document;
+  });
+  const choices = getProxyChoices([
+    { id: "p1", title: "Work", type: "http", host: "localhost", port: 8080 },
+    { id: "p2", title: "Draft", type: "http" },
+  ]);
+  const changes = [];
+  const create = () => changes.push("new");
+  const first = createProxyPicker(choices, "", (id) => changes.push(id), create);
+  const second = createProxyPicker(choices, "missing-id", (id) => changes.push(id), create);
+  const trigger = first.querySelector(".container-proxy-trigger");
+  const input = first.querySelector("input");
+  const key = (node, value) => node.dispatchEvent(new window.KeyboardEvent("keydown", {
+    key: value, bubbles: true, cancelable: true,
+  }));
+  document.body.append(first, second);
+  assert.equal(document.querySelectorAll('[role="option"]').length, 0);
+  assert.match(second.textContent, /Missing proxy/);
+  trigger.click();
+  assert.equal(document.activeElement, input);
+  assert.equal(document.querySelectorAll('[role="option"]').length, 3);
+  key(input, "End");
+  key(input, "Enter");
+  assert.deepEqual(changes, []);
+  key(input, "Home");
+  key(input, "ArrowDown");
+  assert.match(first.querySelector(".is-active").textContent, /Work/);
+  key(input, "Enter");
+  assert.deepEqual(changes, ["p1"]);
+  assert.equal(document.activeElement, trigger);
+  assert.equal(document.querySelectorAll('[role="option"]').length, 0);
+  key(trigger, "W");
+  assert.equal(input.value, "W");
+  input.value = "does-not-exist";
+  input.dispatchEvent(new window.Event("input"));
+  key(input, "Enter");
+  assert.deepEqual(changes, ["p1"]);
+  key(input, "Escape");
+  assert.equal(document.activeElement, trigger);
+  trigger.click();
+  first.querySelector(".container-proxy-option.is-direct").click();
+  assert.deepEqual(changes, ["p1", ""]);
+  second.querySelector(".container-proxy-trigger").click();
+  assert.ok(second.querySelector('[aria-selected="true"]').disabled);
+  document.querySelector("button").focus();
+  assert.equal(document.querySelector(".is-open"), null);
+  trigger.click();
+  first.querySelector(".picker-create-button").click();
+  assert.deepEqual(changes, ["p1", "", "new"]);
+});
+
+test("the open appearance picker alone creates icons and accepts Firefox-provided images", (t) => {
+  const { window } = new JSDOM("<!doctype html>");
+  const { document } = window;
+  globalThis.window = window;
+  globalThis.document = window.document;
+  t.after(() => {
+    closeAppearance();
+    window.close();
+    delete globalThis.document;
+    delete globalThis.window;
+  });
+  const iconUrl = "resource://usercontext-content/new-icon.svg";
+  const choices = {
+    colorChoices: [{ color: "red", colorCode: "#ff0000" }, { color: "blue", colorCode: "#0000ff" }],
+    iconChoices: [{ icon: "cart" }, { icon: "new-icon", iconUrl }],
+  };
+  const entry = { cookieStoreId: "work", icon: "cart", color: "blue" };
+  const updates = [];
+  const first = createAppearance(entry, choices, () => updates.push([entry.color, entry.icon]));
+  const second = createAppearance({ ...entry, cookieStoreId: "other" }, choices, () => {});
+  const normal = createAppearance({ isDefault: true }, choices, () => {});
+  document.body.append(first, second, normal);
+  assert.equal(normal.querySelector("button"), null);
+  assert.equal(document.querySelector(".container-identity-popover"), null);
+  const trigger = first.querySelector("button");
+  trigger.click();
+  assert.equal(trigger.getAttribute("aria-expanded"), "true");
+  const image = first.querySelector(".container-identity-icon-glyph img");
+  assert.equal(image.src, iconUrl);
+  assert.equal(image.alt, "");
+  image.click();
+  first.querySelector('[aria-label="Red"]').click();
+  assert.equal(first.querySelector(".identity-token img").src, iconUrl);
+  assert.deepEqual(updates, [["blue", "new-icon"], ["red", "new-icon"]]);
+  second.querySelector("button").click();
+  assert.equal(first.querySelector(".container-identity-popover"), null);
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+  assert.equal(document.activeElement, second.querySelector("button"));
+  trigger.click();
+  assert.equal(first.querySelector(".container-identity-icon-option.selected img").src, iconUrl);
+  document.body.dispatchEvent(new window.Event("pointerdown"));
+  assert.equal(document.querySelector(".container-identity-popover"), null);
 });
