@@ -198,13 +198,10 @@ textarea {
   padding: 0.95rem 1rem;
   border: 1px solid var(--border);
   border-radius: 26px;
-  background:
-    linear-gradient(135deg, var(--surface-translucent), color-mix(in srgb, var(--brand) 6%, var(--surface))),
-    radial-gradient(circle at top right, color-mix(in srgb, var(--brand) 16%, transparent), transparent 14rem);
+  background: linear-gradient(135deg, var(--surface), color-mix(in srgb, var(--brand) 6%, var(--surface)));
   box-shadow:
     var(--elevation-card),
     inset 0 1px 0 color-mix(in srgb, var(--surface) 72%, transparent);
-  backdrop-filter: blur(14px);
 }
 
 .brand-block {
@@ -450,7 +447,7 @@ textarea {
   border-radius: var(--radius-panel);
   background: var(--surface-translucent);
   box-shadow: var(--elevation-card);
-  backdrop-filter: blur(6px);
+  isolation: isolate;
 }
 
 .panel,
@@ -1143,7 +1140,6 @@ textarea {
   border-radius: 16px;
   background: var(--surface);
   box-shadow: 0 18px 34px color-mix(in srgb, var(--text) 14%, transparent);
-  backdrop-filter: blur(8px);
 }
 
 .picker-toolbar {
@@ -1381,7 +1377,6 @@ button.firefox-pref-copy-button {
     inset 0 1px 0 color-mix(in srgb, var(--surface) 70%, transparent);
   transform: translateX(calc(-50% + var(--identity-popover-shift-x, 0px)));
   gap: 0.72rem;
-  backdrop-filter: blur(10px);
 }
 
 .container-identity-popover::before {
