@@ -2,7 +2,6 @@ import { CONFIG_KEY, createDefaultConfig } from "../../domain/config.js";
 import { getConfigBundle, saveConfigBundle } from "../../options/config-client.js";
 import * as ConfigTransfer from "../../options/config-transfer.js";
 import { getOpenContainerSlotCommandName } from "../../domain/shortcuts.js";
-import { reorderContainer } from "../../options/container-order.js";
 import { cookieEntry } from "../../domain/cookies.js";
 import { getCookies } from "../../utils/cookies.js";
 import { deleteEntries } from "../../utils/site-data.js";
@@ -255,12 +254,13 @@ try {
     equal(title.selectionStart, 0, "selection start");
     equal(title.selectionEnd, title.value.length, "selection end");
     await added.querySelector('[title="Move up"]').onclick();
-    equal(cards().at(-2).id, added.id, "moved card");
+    equal(cards().at(-2), added, "moved card kept in place");
+    equal(doc.activeElement, title, "title keeps focus");
     const saved = await getConfigBundle();
     equal(saved.config.proxies.at(-2).title, title.value, "saved order");
   });
 
-  await test("moving a container keeps its Firefox shortcut assigned", async () => {
+  await test("moving a container keeps its pending edits and Firefox shortcut", async () => {
     const containers = await browser.contextualIdentities.query({});
     const index = containers.findIndex(({ cookieStoreId }) => cookieStoreId === admin.cookieStoreId);
     const before = getOpenContainerSlotCommandName(index + 1);
@@ -270,9 +270,20 @@ try {
     await browser.commands.update({ name: before, shortcut: "Ctrl+Alt+F8" });
     const original = await shortcut(before);
     equal(Boolean(original), true, "shortcut assigned");
-    const moved = await reorderContainer(admin.cookieStoreId, 1);
-    equal(moved.committed, true, moved.error?.message || "move committed");
-    equal(moved.warnings.length, 0, "background refreshed");
+    const url = browser.runtime.getURL(`options/app.html#containers?focus=${admin.cookieStoreId}`);
+    const tab = await createTab(url);
+    await browser.tabs.update(tab.id, { active: true });
+    const card = await waitFor(() => extensionView(url)?.document.getElementById(
+      `containers:${admin.cookieStoreId}`,
+    ), "container controls");
+    const headers = card.querySelector("textarea");
+    headers.value = "X-Move: saved";
+    headers.dispatchEvent(new card.ownerDocument.defaultView.Event("input"));
+    await card.querySelector('[title="Move down"]').onclick();
+    const status = card.ownerDocument.getElementById("status");
+    equal(status.className, "ok", status.textContent);
+    const saved = await getConfigBundle();
+    equal(saved.config.containerSettings[admin.cookieStoreId].headers[0]?.name, "X-Move", "pending header");
     const live = await browser.contextualIdentities.query({});
     equal(live[index + 1].cookieStoreId, admin.cookieStoreId, "new position");
     equal(await shortcut(after), original, "shortcut follows the container");

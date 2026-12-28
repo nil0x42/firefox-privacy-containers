@@ -44,6 +44,7 @@ import {
   findCard,
   focusNewCard,
   highlightCard,
+  moveCard,
   showPendingHighlight,
   syncCardTitleWidths,
   syncStickyHeaderMetrics,
@@ -973,7 +974,7 @@ async function createContainerAndFocus() {
   setStatus("Container created.", false);
 }
 
-async function commitConfigCollectionMutation({ nextConfig, message, renderShellAfter = false }) {
+async function commitConfigChange(nextConfig, message) {
   const previousConfig = state.config;
   state.config = nextConfig;
   try {
@@ -982,25 +983,21 @@ async function commitConfigCollectionMutation({ nextConfig, message, renderShell
     state.config = previousConfig;
     throw error;
   }
-  if (renderShellAfter) renderShell();
-  await renderActiveTabContent();
 }
 
 async function insertConfigCollectionItem({ collection, item, position, message, activeTab }) {
+  const sourceTab = state.activeTab;
   const items = state.config[collection];
   const nextItems = position === "start" ? [item, ...items] : [...items, item];
-  if (activeTab) {
-    state.activeTab = activeTab;
+  await commitConfigChange({ ...state.config, [collection]: nextItems }, message);
+  if (state.activeTab !== sourceTab) return;
+  if (activeTab && activeTab !== sourceTab) {
     setOptionsLocation(activeTab, "", "replaceState");
-    await OptionsUi.saveOptionsUi(browser, state);
+    await navigateToOptionsTarget({ tabId: activeTab, targetId: "" });
+  } else {
+    await render();
   }
-  const tabId = state.activeTab;
-  await commitConfigCollectionMutation({
-    nextConfig: { ...state.config, [collection]: nextItems },
-    message,
-    renderShellAfter: true,
-  });
-  focusNewCard(tabId, item.id);
+  focusNewCard(activeTab || sourceTab, item.id);
 }
 
 async function moveConfigCollectionItem({
@@ -1017,17 +1014,10 @@ async function moveConfigCollectionItem({
     return false;
   }
 
-  const restorePosition = captureCardMove(card);
-
   const nextItems = items.slice();
-  const [movedItem] = nextItems.splice(index, 1);
-  nextItems.splice(targetIndex, 0, movedItem);
-  await commitConfigCollectionMutation({
-    nextConfig: { ...state.config, [collection]: nextItems },
-    message,
-  });
-  restorePosition();
-  return true;
+  [nextItems[index], nextItems[targetIndex]] = [nextItems[targetIndex], nextItems[index]];
+  await commitConfigChange({ ...state.config, [collection]: nextItems }, message);
+  moveCard(card, direction);
 }
 
 function appendCollectionMoveActions(
@@ -1051,6 +1041,7 @@ function appendCollectionMoveActions(
 
   directions.forEach(({ title, icon, direction, disabled }) => {
     const button = createIconButton(title, icon, () => onMove(direction));
+    button.classList.add(direction < 0 ? "move-up" : "move-down");
     button.disabled = disabled;
     headerActions.appendChild(button);
   });
@@ -1066,15 +1057,17 @@ async function moveContainerCard({ slotEntry, index, direction, card }) {
     return false;
   }
 
-  const restorePosition = captureCardMove(card);
+  const neighbor = findCard("containers", state.containers[targetIndex].cookieStoreId);
+  const restorePosition = captureCardMove(card, neighbor);
   state.containerReorderInFlight = true;
 
   try {
+    await flushPendingChanges();
     const result = await reorderContainer(slotEntry.cookieStoreId, direction);
     const warnings = result.warnings.slice();
 
     try {
-      await refreshState();
+      await refreshState({ preserveDraft: true });
       await renderActiveTabContent();
       restorePosition();
     } catch (_) {
@@ -1103,8 +1096,7 @@ async function moveContainerCard({ slotEntry, index, direction, card }) {
   return true;
 }
 
-async function createProxyAndFocus(options) {
-  const activateTab = Boolean(options && options.activateTab);
+async function createProxyAndFocus() {
   const title = getNextProxyGeneratedTitle();
   const proxy = Proxies.normalizeProxy({
     id: Proxies.createProxyId(),
@@ -1122,7 +1114,7 @@ async function createProxyAndFocus(options) {
     item: proxy,
     position: "end",
     message: "Proxy created.",
-    activeTab: activateTab ? "proxies" : "",
+    activeTab: "proxies",
   });
 }
 
@@ -1219,7 +1211,7 @@ function setTransferBusy(busy) {
   syncTransferActionState();
 }
 
-async function flushTransferDrafts() {
+async function flushPendingChanges() {
   await flushPendingIdentitySaves();
   await flushConfigSave();
 }
@@ -1526,7 +1518,7 @@ async function runConfigurationTransfer(task) {
   }
   setTransferBusy(true);
   try {
-    await flushTransferDrafts();
+    await flushPendingChanges();
     await withContainerStateLock(async () => {
       await initializeTransferMetadata();
       await task();
@@ -2122,7 +2114,7 @@ function createContainerCard(
     nextSetting.proxyId = nextProxyId;
     pruneContainerSetting(slotEntry.cookieStoreId);
     scheduleConfigSave(0, "Container saved.");
-  }, () => createProxyAndFocus({ activateTab: true }).catch((error) => setStatus(error.message, true)));
+  }, () => createProxyAndFocus().catch((error) => setStatus(error.message, true)));
   const headersTextarea = createTextarea(
     headersToMultilineText(setting.headers),
     4,
@@ -2325,11 +2317,8 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
       if (!window.confirm(`Delete proxy "${Proxies.getProxyDisplayName(draft)}"?`)) {
         return;
       }
-      await commitConfigCollectionMutation({
-        nextConfig: Config.cleanupRemovedProxy(state.config, proxy.id),
-        message: "Proxy deleted.",
-        renderShellAfter: true,
-      });
+      await commitConfigChange(Config.cleanupRemovedProxy(state.config, proxy.id), "Proxy deleted.");
+      await render();
     },
     "icon-button danger-icon-button",
   );
@@ -2686,14 +2675,9 @@ function createHostRuleCard(
         if (!window.confirm(`Delete Host Rule "${draft.name}"?`)) {
           return;
         }
-        await commitConfigCollectionMutation({
-          nextConfig: {
-            ...state.config,
-            hostRules: state.config.hostRules.filter((entry) => entry.id !== rule.id),
-          },
-          message: "Host Rule deleted.",
-          renderShellAfter: true,
-        });
+        const hostRules = state.config.hostRules.filter((entry) => entry.id !== rule.id);
+        await commitConfigChange({ ...state.config, hostRules }, "Host Rule deleted.");
+        await render();
       },
       "icon-button danger-icon-button",
     ),

@@ -145,22 +145,37 @@ export function focusNewCard(tabId, itemId) {
   if (!reduceMotion()) card.animate?.(buildInsertKeyframes(card), { duration: 480, easing: EASING });
 }
 
+// Proxy and Host Rule cards keep their own fields. Only the two neighbors
+// and their move controls change when swapping positions.
+export function moveCard(card, direction) {
+  const neighbor = direction < 0 ? card.previousElementSibling : card.nextElementSibling;
+  if (!card.isConnected || !neighbor?.matches(".editor-card")) return;
+  const restorePosition = captureCardMove(card, neighbor);
+  if (direction < 0) card.after(neighbor);
+  else card.before(neighbor);
+  for (const item of [card, neighbor]) {
+    item.querySelector(".move-up").disabled = !item.previousElementSibling?.matches(".editor-card");
+    item.querySelector(".move-down").disabled = !item.nextElementSibling?.matches(".editor-card");
+  }
+  restorePosition();
+}
+
 // Keep the moved card at the same viewport position, even when cards have
 // different heights. The snapshot belongs only to this move.
-export function captureCardMove({ id }) {
-  const before = new Map(Array.from(document.querySelectorAll(".editor-card"), (card) =>
-    [card.id, card.getBoundingClientRect()],
-  ));
+export function captureCardMove(card, neighbor) {
+  const before = [card, neighbor].filter(Boolean).map((node) => ({
+    id: node.id, rect: node.getBoundingClientRect(),
+  }));
 
   return function restorePosition() {
-    const moved = document.getElementById(id);
-    if (!moved || !before.has(id)) return;
-    const shift = moved.getBoundingClientRect().top - Math.max(headerOffset, before.get(id).top);
+    const moved = document.getElementById(before[0].id);
+    if (!moved) return;
+    const shift = moved.getBoundingClientRect().top - Math.max(headerOffset, before[0].rect.top);
     if (Math.abs(shift) >= 1) window.scrollBy(0, shift);
     if (reduceMotion()) return;
 
-    for (const [cardId, previous] of before) {
-      const card = document.getElementById(cardId);
+    for (const { id, rect: previous } of before) {
+      const card = document.getElementById(id);
       if (!card?.animate) continue;
       const rect = card.getBoundingClientRect();
       const dx = previous.left - rect.left;

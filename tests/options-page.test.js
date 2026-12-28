@@ -444,14 +444,43 @@ test("initializes the options page from Firefox-owned state", async () => {
     assert.equal(documentValue.activeElement, title);
     assert.deepEqual([title.selectionStart, title.selectionEnd], [0, title.value.length]);
     await created.querySelector('[title="Move up"]').onclick();
-    assert.equal(documentValue.querySelector(".proxy-card").id, created.id);
+    assert.equal(documentValue.querySelector(".proxy-card"), created);
+    assert.equal(created.querySelector('[title="Move up"]').disabled, true);
+    assert.equal(created.querySelector('[title="Move down"]').disabled, false);
+    assert.equal(created.querySelector(".card-title-input"), title);
     assert.deepEqual(scrolls, [[0, -180]]);
     assert.equal(animations.length, 0, "reduced motion is respected");
     dom.window.matchMedia = () => ({ matches: false });
     await documentValue.querySelector('.proxy-card [title="Move down"]').onclick();
-    assert.equal(documentValue.querySelectorAll(".proxy-card")[1].id, created.id);
+    assert.equal(documentValue.querySelectorAll(".proxy-card")[1], created);
+    assert.equal(created.querySelector('[title="Move up"]').disabled, false);
+    assert.equal(created.querySelector('[title="Move down"]').disabled, true);
     assert.deepEqual(scrolls.at(-1), [0, 180]);
     assert.ok(animations.length > 0);
+
+    // Opening the new proxy from a container must wait for a successful save.
+    await getTabButton("Containers").onclick();
+    const previousHash = dom.window.location.hash;
+    const { runtime } = globalThis.browser;
+    const { sendMessage } = runtime;
+    runtime.sendMessage = async (message) => message.type === "config:save"
+      ? { ok: false, error: { message: "Save failed." } }
+      : sendMessage(message);
+    const createProxy = async () => {
+      documentValue.querySelector(".container-proxy-trigger").click();
+      documentValue.querySelector(".picker-create-button").click();
+      await setImmediate();
+    };
+    await createProxy();
+    assert.equal(dom.window.location.hash, previousHash);
+    assert.equal(documentValue.querySelector(".tab-layout").dataset.activeTab, "containers");
+    assert.match(documentValue.getElementById("status").textContent, /Save failed/);
+    runtime.sendMessage = sendMessage;
+    await createProxy();
+    assert.equal(documentValue.querySelector(".tab-layout").dataset.activeTab, "proxies");
+    const proxies = documentValue.querySelectorAll(".proxy-card");
+    assert.equal(proxies.length, 3);
+    assert.equal(documentValue.activeElement, proxies[2].querySelector(".card-title-input"));
   } finally {
     dom.window.close();
     delete globalThis.browser;
