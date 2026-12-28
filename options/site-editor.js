@@ -1,7 +1,7 @@
 import { cookieEntry } from "../domain/cookies.js";
 import { formatHostname } from "../domain/hosts.js";
 import { DATA_TYPES, entryScope, matchesDomain, pageScope, parseDomains } from "../domain/site-data.js";
-import { readValue } from "../utils/site-data.js";
+import { readStorageValues } from "../utils/site-data.js";
 import {
   actionButton, checkboxLabel, createCheckbox, createField, createInput, createSelect,
   createTextarea, element,
@@ -256,16 +256,16 @@ export function createSiteEditor(dialog, { onSave, onDelete, onClose }) {
       if (entry.type !== "cache") {
         const value = element("pre", "entry-value", "Loading…");
         body.append(value);
-        try {
-          const text = entry.cookie?.value ?? await readValue(browser, entry);
-          value.textContent = text || "(empty string)";
-          if (!entry.cookie) selected = { ...entry, previous: text };
-          actions.append(actionButton("Edit", () => edit(text), "primary"));
-        } catch {
+        const text = entry.cookie?.value ?? (await readStorageValues(browser, [entry])).get(entry);
+        if (!body.isConnected) return;
+        if (text == null) {
           value.remove();
           showError("This entry is unavailable. Refresh to check the page.");
           return;
         }
+        value.textContent = text || "(empty string)";
+        if (!entry.cookie) selected = { ...entry, previous: text };
+        actions.append(actionButton("Edit", () => edit(text), "primary"));
       }
       actions.append(actionButton("Delete", () => onDelete([selected]), "danger"));
       body.append(actions);

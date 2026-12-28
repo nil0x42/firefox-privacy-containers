@@ -111,14 +111,17 @@ export async function readSiteData(api, storeIds, scope = null, signal) {
   return { entries, pages, sites, unavailable };
 }
 
-export async function readValue(api, entry) {
-  if (entry.type === "cookie") return entry.cookie.value;
-  if (entry.type === "cache") return null;
-  const [result] = await pageStorage(api, entry.page, "read", [
-    { type: entry.type, name: entry.name },
-  ]) || [];
-  if (result?.value == null) throw new Error("This key is unavailable. Refresh to check the page.");
-  return result.value;
+// One read per document, with previews cut down before they leave the page.
+export async function readStorageValues(api, entries, { signal, limit } = {}) {
+  const keys = entries.filter(({ type }) => type === "local" || type === "session");
+  const snapshots = new Map();
+  await mapBatches([...Map.groupBy(keys, (entry) => entry.page)], async ([page, group]) => {
+    const request = group.map(({ type, name }) => ({ type, name }));
+    const values = await pageStorage(api, page, "read", request, limit);
+    group.forEach((entry, i) => snapshots.set(entry, values?.[i]?.value));
+  }, signal);
+  signal?.throwIfAborted();
+  return snapshots;
 }
 
 export async function saveEntry(api, entry, previous) {
@@ -141,20 +144,13 @@ export async function saveEntry(api, entry, previous) {
   return "Could not save this key. Check that the page is open and has space available.";
 }
 
-// Keep values only for the confirmation. A key changed while the prompt was
-// open must not be deleted with the rest of the selection.
+// Check the full value shown in the editor or captured before confirmation.
 export async function prepareDeletion(api, entries, signal) {
-  const keys = entries.filter(({ type, previous }) =>
-    (type === "local" || type === "session") && previous === undefined);
-  const snapshots = new Map();
-  await mapBatches([...Map.groupBy(keys, (entry) => entry.page)], async ([page, group]) => {
-    const values = await pageStorage(api, page, "read", group.map(({ type, name }) => ({ type, name })));
-    group.forEach((entry, i) => snapshots.set(entry, values?.[i]));
-  }, signal);
-  signal?.throwIfAborted();
+  const keys = entries.filter((entry) => entry.previous === undefined);
+  const snapshots = await readStorageValues(api, keys, { signal });
   return entries.map((entry) => {
     if (!snapshots.has(entry)) return entry;
-    const value = snapshots.get(entry)?.value;
+    const value = snapshots.get(entry);
     return value === undefined ? { ...entry, failed: true } : { ...entry, previous: value };
   });
 }

@@ -48,7 +48,7 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
   let phase = "";
   let pendingSource = "";
 
-  const table = createSiteTable(view, { renderTag, open, onDelete });
+  const table = createSiteTable(view, { renderTag, open, onDelete, signal });
   const dialog = view.querySelector("#site-editor");
   const editor = createSiteEditor(dialog, {
     onSave, onDelete, onClose: table.clearActive,

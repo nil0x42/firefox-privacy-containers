@@ -109,6 +109,61 @@ test("filters support keyboard navigation, pasted hosts, tag removal and reset",
   assert.equal(q(".site-data"), null);
 });
 
+test("value previews are plain text and truncation never reaches the viewer or editor", async (t) => {
+  const { manager, q, all, window, jar, caches, click, field } = mount(t);
+  const text = "<b>" + "x".repeat(75) + "🌿\nsecond line";
+  jar.push(cookie({ name: "a", value: "c".repeat(81) }));
+  window.localStorage.setItem("b", text);
+  window.sessionStorage.setItem("c", "");
+  caches.add("d");
+  await manager.refresh();
+  await settle();
+  assert.deepEqual(all(".site-value").map((cell) => cell.textContent),
+    ["c".repeat(79) + "…", "<b>" + "x".repeat(75) + "…", "(empty string)", "—"]);
+  assert.equal(q(".site-value b"), null);
+  assert.doesNotMatch(q("tbody").innerHTML, /second line/);
+  all(".site-value")[1].click();
+  await settle();
+  assert.equal(q(".entry-value").textContent, text);
+  click("#site-editor .primary");
+  assert.equal(field("Value").value, text);
+  click("#site-editor [type=submit]");
+  await settle();
+  assert.equal(window.localStorage.getItem("b"), text);
+  all(".site-value")[3].click();
+  assert.equal(q(".entry-value"), null);
+  assert.equal(q("#site-editor .primary"), null);
+});
+
+test("only displayed keys are read in one bounded batch per page and stale results are discarded", async (t) => {
+  const { manager, api, window, q, all, input, click } = mount(t);
+  for (let i = 1; i <= 100; i++) window.localStorage.setItem("key" + i, "x".repeat(10000));
+  window.sessionStorage.setItem("key101", "y".repeat(80));
+  const first = Promise.withResolvers();
+  const reads = [];
+  const execute = api.scripting.executeScript;
+  api.scripting.executeScript = async (request) => {
+    const frames = await execute(request);
+    if (request.args[2] === "read") {
+      const values = frames[0].result;
+      reads.push([values.length, values[0].value.length]);
+      if (reads.length === 1) await first.promise;
+    }
+    return frames;
+  };
+  await manager.refresh();
+  await settle();
+  assert.equal(all("tbody tr").length, 100);
+  input(q("#site-search"), "key");
+  click("#site-next");
+  await settle();
+  assert.deepEqual(reads, [[100, 81], [1, 80]]);
+  assert.equal(q(".site-value").textContent, "y".repeat(80));
+  first.resolve();
+  await settle();
+  assert.equal(q(".site-value").textContent, "y".repeat(80));
+});
+
 test("global and shift selection span pages, survive sorting and drop hidden rows", async (t) => {
   const { jar, manager, q, all, click, window, input } = mount(t);
   for (let i = 1; i <= 105; i++) jar.push(cookie({ name: "key" + i }));
@@ -336,6 +391,23 @@ test("storage details and edits use the same value and never overwrite a later c
   await settle();
   assert.match(q("#site-editor .inline-error").textContent, /changed/);
   assert.equal(window.sessionStorage.getItem("view"), "list");
+});
+
+test("a missing storage key cannot be mistaken for an empty value", async (t) => {
+  const { manager, q, api, click, window } = mount(t);
+  window.localStorage.setItem("view", "cards");
+  const execute = api.scripting.executeScript;
+  api.scripting.executeScript = (request) => {
+    if (request.args[2] === "read") window.localStorage.removeItem("view");
+    return execute(request);
+  };
+  await manager.refresh();
+  await settle();
+  assert.equal(q(".site-value").textContent, "Unavailable");
+  click(".site-value");
+  await settle();
+  assert.match(q("#site-editor .inline-error").textContent, /unavailable/);
+  assert.equal(q("#site-editor .primary"), null);
 });
 
 test("unavailable pages follow the active scope and data types", async (t) => {

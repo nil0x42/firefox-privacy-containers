@@ -6,7 +6,7 @@ import { getContainerChoices } from "../options/picker.js";
 import { operationSummary } from "../options/site-actions.js";
 import { getCookies } from "../utils/cookies.js";
 import {
-  assertLiveStores, clearSites, deleteEntries, prepareDeletion, readSiteData, readValue, saveEntry,
+  assertLiveStores, clearSites, deleteEntries, prepareDeletion, readSiteData, readStorageValues, saveEntry,
 } from "../utils/site-data.js";
 import { pageStorage, pageTarget } from "../utils/web-storage.js";
 import { cookie, DEFAULT, siteBrowser, WORK } from "./site-data-browser.js";
@@ -233,7 +233,7 @@ test("storage writes guard missing keys, changed values, reloads and container s
   const { entries } = await readSiteData(api, [DEFAULT]);
   const [entry] = entries;
   const update = { ...entry, value: "grid" };
-  assert.equal(await readValue(api, entry), "list");
+  assert.equal((await readStorageValues(api, entries)).get(entry), "list");
   assert.match(await saveEntry(api, update), /already exists/);
   assert.equal(await saveEntry(api, update, "list"), "");
   assert.match(await saveEntry(api, update, "list"), /changed/);
@@ -241,7 +241,7 @@ test("storage writes guard missing keys, changed values, reloads and container s
   assert.equal(await saveEntry(api, { ...update, name: "", value: "" }), "");
   assert.equal(window.localStorage.getItem(""), "");
   window.localStorage.removeItem("view");
-  await assert.rejects(readValue(api, entry), /unavailable/);
+  assert.equal((await readStorageValues(api, entries)).get(entry), null);
   window.localStorage.setItem("view", "grid");
   entry.page.timeOrigin--;
   assert.match(await saveEntry(api, { ...entry, value: "no" }, "grid"), /Could not save/);
@@ -273,7 +273,7 @@ test("confirmation snapshots prevent deleting keys changed under the prompt", as
   assert.equal(window.sessionStorage.getItem("another"), "4");
   assert.deepEqual([...caches], ["other"]);
   const cache = entries.find((entry) => entry.name === "other");
-  assert.equal(await readValue(api, cache), null);
+  assert.equal((await readStorageValues(api, [cache])).size, 0);
   assert.deepEqual(await pageStorage(api, cache.page, "read", [cache]), ["failed"]);
   assert.deepEqual(await pageStorage(api, cache.page, "other", [entries[0]]), ["failed"]);
   assert.deepEqual([...caches], ["other"]);

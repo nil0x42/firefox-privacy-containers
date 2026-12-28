@@ -2,7 +2,7 @@ import { cookieEntry } from "../../domain/cookies.js";
 import { siteTargets } from "../../domain/site-data.js";
 import { withContainerStateLock } from "../../options/container-order.js";
 import { getCookies } from "../../utils/cookies.js";
-import { clearSites, deleteEntries, readSiteData, readValue, saveEntry } from "../../utils/site-data.js";
+import { clearSites, deleteEntries, readSiteData, readStorageValues, saveEntry } from "../../utils/site-data.js";
 
 async function onPage(tab, func, ...args) {
   const [frame] = await browser.scripting.executeScript({ target: { tabId: tab.id }, func, args });
@@ -65,7 +65,7 @@ export async function testSiteData({ test, page, equal, admin, user, createTab, 
     equal(entries.filter((row) => row.type === "session").length, 3, "three tab-specific keys");
     const local = entries.find((row) => row.type === "local" && row.storeId === storeId);
     const session = entries.find((row) => row.type === "session" && row.page.tabId === first.id);
-    equal(await readValue(browser, local), "two", "shared local value");
+    equal((await readStorageValues(browser, [local])).get(local), "two", "shared local value");
     equal(await saveEntry(browser, { ...local, value: "shared" }, "two"), "", "local edit");
     equal(await onPage(first, () => window.localStorage.getItem("theme")), "shared", "edit visible in sibling tab");
     equal(await saveEntry(browser, { ...session, name: "saved", value: "new" }), "", "create session key");
@@ -79,7 +79,7 @@ export async function testSiteData({ test, page, equal, admin, user, createTab, 
     await waitFor(async () => (await browser.tabs.get(tab.id)).title === "Storage ready", "storage ready");
     const { entries } = await scan();
     const entry = entries.find((row) => row.page?.tabId === tab.id && row.name === "early");
-    equal(await readValue(browser, entry), "ready", "early session key");
+    equal((await readStorageValues(browser, [entry])).get(entry), "ready", "early session key");
     equal((await browser.tabs.get(tab.id)).status, "loading", "page still loading");
     await browser.tabs.remove(tab.id);
   });
@@ -176,18 +176,21 @@ export async function testSiteData({ test, page, equal, admin, user, createTab, 
     const origin = [...field("Origin").options].find((item) => item.textContent.startsWith(`Tab ${other.id} ·`));
     set(field("Origin"), origin.value);
     set(field("Name"), "ui-preference");
-    set(field("Value"), "cards");
+    const value = "cards ".repeat(20);
+    set(field("Value"), value);
     get("#site-editor [type=submit]").click();
     await saved("Entry created");
     set(get("#site-search"), "ui-preference");
-    get(".site-name").click();
-    await waitFor(() => get(".entry-value")?.textContent === "cards", "value visible on opening details");
+    await waitFor(() => get(".site-value")?.textContent === value.slice(0, 79) + "…", "truncated session value");
+    get(".site-value").click();
+    await waitFor(() => get(".entry-value")?.textContent === value, "full value visible on opening details");
     get("#site-editor .primary").click();
     await waitFor(() => field("Value"), "edit key");
-    equal(field("Value").value, "cards", "current value");
+    equal(field("Value").value, value, "full value in editor");
     set(field("Value"), "list");
     get("#site-editor [type=submit]").click();
     await saved("Changes saved");
+    await waitFor(() => get(".site-value")?.textContent === "list", "updated value in table");
     const readKey = () => onPage(other, () => window.sessionStorage.getItem("ui-preference"));
     equal(await readKey(), "list", "saved value in selected tab");
     get("#site-all").click();

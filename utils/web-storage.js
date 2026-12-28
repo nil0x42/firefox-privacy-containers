@@ -19,7 +19,7 @@ export function pageTarget(tab) {
 
 // Serialized by scripting.executeScript. Keep the origin check and the write
 // in the same document, even on Firefox versions without documentIds.
-async function accessStorage(origin, timeOrigin, operation, entries) {
+async function accessStorage(origin, timeOrigin, operation, entries, limit) {
   if (window.location.origin !== origin || window !== window.top ||
       (timeOrigin != null && window.performance.timeOrigin !== timeOrigin)) {
     return null;
@@ -60,7 +60,7 @@ async function accessStorage(origin, timeOrigin, operation, entries) {
       const area = storage(type);
       const current = area.getItem(name);
       if (operation === "read") {
-        results.push({ value: current });
+        results.push({ value: limit && current ? current.slice(0, limit) : current });
       } else if (operation === "delete" && current === null) {
         results.push("missing");
       } else if (previous !== undefined && current !== previous) {
@@ -79,7 +79,7 @@ async function accessStorage(origin, timeOrigin, operation, entries) {
   return results;
 }
 
-export async function pageStorage(browserApi, target, operation, entries = []) {
+export async function pageStorage(browserApi, target, operation, entries = [], limit = null) {
   if (target.discarded) return null;
   try {
     if (operation !== "list") {
@@ -94,7 +94,7 @@ export async function pageStorage(browserApi, target, operation, entries = []) {
       target: injection,
       injectImmediately: true,
       func: accessStorage,
-      args: [target.origin, target.timeOrigin ?? null, operation, entries],
+      args: [target.origin, target.timeOrigin ?? null, operation, entries, limit],
     });
     if (frame?.frameId !== 0 || frame.error || !frame.result) return null;
     if (operation === "list") return { ...frame.result, documentId: frame.documentId };

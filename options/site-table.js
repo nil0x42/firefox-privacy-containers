@@ -1,11 +1,19 @@
 import { DATA_TYPES, entryScope, filterEntries, selectRange, tabLabel } from "../domain/site-data.js";
+import { readStorageValues } from "../utils/site-data.js";
 import { actionButton, createCheckbox, element } from "./dom.js";
 import { containerLabel } from "./picker.js";
 
 const PAGE_SIZE = 100;
+const PREVIEW_LENGTH = 80;
 const sorter = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 
-export function createSiteTable(root, { renderTag, open, onDelete }) {
+function preview(value) {
+  if (value == null) return "Unavailable";
+  if (value.length <= PREVIEW_LENGTH) return value || "(empty string)";
+  return value.slice(0, PREVIEW_LENGTH - 1).replace(/\p{Surrogate}$/u, "") + "…";
+}
+
+export function createSiteTable(root, { renderTag, open, onDelete, signal }) {
   const count = root.querySelector("#site-count");
   const clear = root.querySelector("#site-clear");
   const deselect = root.querySelector("#site-deselect");
@@ -29,6 +37,8 @@ export function createSiteTable(root, { renderTag, open, onDelete }) {
   let direction = 1;
   let summary = "";
   let active = null;
+  let previews;
+  signal.addEventListener("abort", () => previews?.abort());
 
   function syncSelection() {
     const n = selection.size;
@@ -65,7 +75,21 @@ export function createSiteTable(root, { renderTag, open, onDelete }) {
     active = null;
   }
 
-  function createRow(entry) {
+  async function loadPreviews(cells) {
+    previews?.abort();
+    if (!cells.size) return;
+    previews = new window.AbortController();
+    const { signal } = previews;
+    try {
+      // One extra character distinguishes a full preview from a longer value.
+      const values = await readStorageValues(browser, [...cells.keys()], { signal, limit: PREVIEW_LENGTH + 1 });
+      for (const [entry, cell] of cells) cell.textContent = preview(values.get(entry));
+    } catch (error) {
+      if (!signal.aborted) throw error;
+    }
+  }
+
+  function createRow(entry, cells) {
     const row = element("tr");
     if (active === entry) row.classList.add("is-active");
     const { name, host, type, storeId } = entry;
@@ -86,12 +110,19 @@ export function createSiteTable(root, { renderTag, open, onDelete }) {
     nameButton.title = name || "(empty)";
     nameButton.setAttribute("aria-label", `Inspect ${accessibleName}`);
     key.append(nameButton);
+    const value = element("td", "site-value");
+    if (entry.cookie) value.textContent = preview(entry.cookie.value);
+    else if (type === "cache") value.textContent = "—";
+    else {
+      value.textContent = "…";
+      cells.set(entry, value);
+    }
     const context = element("td", "site-scope", type === "session" && entry.page.title
       ? tabLabel(entry.page) : scope);
     context.title = scope;
     const domain = element("td", "site-host", host);
     domain.title = host;
-    row.append(check, domain, identity, badge, key, context);
+    row.append(check, domain, identity, badge, key, value, context);
     row.onclick = (event) => {
       if (check.contains(event.target)) {
         if (event.target !== checkbox) checkbox.checked = !checkbox.checked;
@@ -111,7 +142,9 @@ export function createSiteTable(root, { renderTag, open, onDelete }) {
     const start = page * PAGE_SIZE;
     const slice = entries.slice(start, start + PAGE_SIZE);
     if (slice.length !== displayed.length || slice.some((entry, i) => entry !== displayed[i])) {
-      body.replaceChildren(...slice.map(createRow));
+      const cells = new Map();
+      body.replaceChildren(...slice.map((entry) => createRow(entry, cells)));
+      loadPreviews(cells);
       displayed = slice;
     }
     if (!keepScroll) root.querySelector(".site-scroll").scrollTop = 0;
