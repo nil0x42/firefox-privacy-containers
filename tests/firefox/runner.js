@@ -1,5 +1,6 @@
 import { CONFIG_KEY, createDefaultConfig } from "../../domain/config.js";
 import { getConfigBundle, saveConfigBundle } from "../../options/config-client.js";
+import ConfigTransfer from "../../options/config-transfer.js";
 import { getOpenContainerSlotCommandName } from "../../domain/shortcuts.js";
 import { reorderContainer } from "../../options/container-order.js";
 import { cookieEntry } from "../../domain/cookies.js";
@@ -276,6 +277,39 @@ try {
     equal(live[index + 1].cookieStoreId, admin.cookieStoreId, "new position");
     equal(await shortcut(after), original, "shortcut follows the container");
     equal(await shortcut(before), "", "previous slot cleared");
+  });
+
+  await test("replacing containers imports the configuration and finishes cleanup", async () => {
+    const url = browser.runtime.getURL("options/app.html#containers");
+    const tab = await createTab(url);
+    await browser.tabs.update(tab.id, { active: true });
+    const view = await waitFor(() => {
+      const candidate = extensionView(url);
+      return candidate?.document.getElementById(`containers:${admin.cookieStoreId}`) && candidate;
+    }, "import controls");
+    const config = createDefaultConfig();
+    config.containerSettings = { source: { pwnFoxColorEnabled: true } };
+    const data = ConfigTransfer.createExportDocument(config, [
+      { cookieStoreId: "source", name: "Imported", color: "red", icon: "briefcase" },
+    ]);
+    const input = view.document.getElementById("config-import-input");
+    const files = new view.DataTransfer();
+    files.items.add(new view.File([JSON.stringify(data)], "import.json"));
+    input.files = files.files;
+    input.dispatchEvent(new view.Event("change"));
+    const replace = await waitFor(() => view.document.querySelector("#decision-dialog[open] .danger"),
+      "replacement confirmation");
+    replace.click();
+    await waitFor(() => !view.document.getElementById("app").inert, "import finished");
+    const status = view.document.getElementById("status");
+    equal(status.className, "ok", status.textContent);
+    const live = await browser.contextualIdentities.query({});
+    equal(live.length, 1, "old containers removed");
+    equal(live[0].name, "Imported", "new container kept");
+    const saved = await getConfigBundle();
+    equal(saved.config.containerSettings[live[0].cookieStoreId]?.pwnFoxColorEnabled, true, "remapped setting");
+    const journal = await browser.storage.local.get(ConfigTransfer.TRANSACTION_KEY);
+    equal(journal[ConfigTransfer.TRANSACTION_KEY], undefined, "finished transaction cleared");
   });
 
   const info = await browser.runtime.getBrowserInfo();

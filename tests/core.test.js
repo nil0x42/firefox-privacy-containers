@@ -914,7 +914,14 @@ test("chooses only recovery actions proven safe by the imported revision", () =>
       { ...transaction, phase: "cleanup", remainingOldContainers: [] },
       { meta: { writer: "writer-b", revision: 6 } },
     ),
-    "cleanup",
+    "abandon",
+  );
+  assert.strictEqual(
+    ConfigTransfer.getRecoveryAction(
+      transaction,
+      { meta: { writer: "writer-b", revision: 5 } },
+    ),
+    "abandon",
   );
   assert.strictEqual(
     ConfigTransfer.getRecoveryAction(

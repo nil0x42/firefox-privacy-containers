@@ -295,7 +295,6 @@ const {
   state,
   saveConfigBundle,
   setStatus,
-  clearStatus,
   setConflictStatus: setConfigReloadBlockedStatus,
   onRemoteBundleApplied: () => {
     render().catch((error) => setStatus(error.message, true));
@@ -1275,23 +1274,6 @@ async function captureStableTransferSnapshot() {
   throw new Error("Could not capture a stable Firefox configuration.");
 }
 
-async function saveImportedConfig(config) {
-  const previousConfig = state.config;
-  state.config = config;
-  try {
-    await persistConfigNow("Configuration imported.", { silentStatus: true });
-  } catch (error) {
-    state.savePromise = Promise.resolve();
-    if (error.bundle) {
-      syncDraftWithPersistedBundle(error.bundle);
-    } else {
-      state.config = previousConfig;
-      discardPendingConfigDraft();
-    }
-    throw error;
-  }
-}
-
 async function removeContainers(containers) {
   let existingIds = new Set(
     (await browser.contextualIdentities.query({})).map(
@@ -1476,9 +1458,8 @@ async function clearImportTransaction() {
 function createImportTransaction(snapshot, shortcuts) {
   return {
     version: ConfigTransfer.TRANSACTION_VERSION,
-    id: createId("import"),
     phase: "creating",
-    writerId: state.writerId,
+    writerId: createId("import"),
     initialRevision: snapshot.revision,
     targetRevision: snapshot.revision + 1,
     createdContainers: [],
@@ -1622,7 +1603,6 @@ async function retryIncompleteCleanup(transaction, initialResult = null) {
 
 async function replaceContainersFromImport(imported, snapshot, shortcuts) {
   const transaction = createImportTransaction(snapshot, shortcuts);
-  let committed = false;
   await saveImportTransaction(transaction);
   try {
     for (const container of imported.containers) {
@@ -1641,14 +1621,11 @@ async function replaceContainersFromImport(imported, snapshot, shortcuts) {
       imported.containers,
       transaction.createdContainers,
     );
-    await saveImportedConfig(
-      ConfigTransfer.remapConfig(
-        imported.config,
-        idMap,
-      ),
+    await saveConfigBundle(
+      snapshot.revision,
+      ConfigTransfer.remapConfig(imported.config, idMap),
+      transaction.writerId,
     );
-    committed = true;
-    transaction.targetRevision = state.persistedMeta.revision;
     transaction.phase = "cleanup";
     await saveImportTransaction(transaction);
     const cleanup = await retryIncompleteCleanup(transaction);
@@ -1658,10 +1635,9 @@ async function replaceContainersFromImport(imported, snapshot, shortcuts) {
     }
     return cleanup;
   } catch (error) {
-    const recovery = await (committed
-      ? recoverImportTransaction(transaction, { interactive: false })
-      : rollbackImportTransaction(transaction)
-    ).catch(() => ({ complete: false }));
+    // A lost reply can follow a successful write. Check the stored revision before rollback.
+    const recovery = await recoverImportTransaction(transaction, { interactive: false })
+      .catch(() => ({ complete: false }));
     if (!recovery.complete) {
       throw new Error(
         `${error.message} Import recovery is still pending; reopen this page to retry safely.`,
@@ -1687,11 +1663,7 @@ async function importConfigurationDocument(imported) {
 
   if (action === "unlinked") {
     await assertTransferStateUnchanged(snapshot);
-    await saveImportedConfig(
-      ConfigTransfer.prepareUnlinkedConfig(
-        imported.config,
-      ),
-    );
+    await saveConfigBundle(snapshot.revision, ConfigTransfer.prepareUnlinkedConfig(imported.config));
     const warnings = await finalizeImportedState();
     return {
       cancelled: false,
@@ -1739,11 +1711,9 @@ async function importConfigurationDocument(imported) {
           snapshot.containers,
         );
       }
-      await saveImportedConfig(
-        ConfigTransfer.remapConfig(
-          imported.config,
-          containerIdMap,
-        ),
+      await saveConfigBundle(
+        snapshot.revision,
+        ConfigTransfer.remapConfig(imported.config, containerIdMap),
       );
     } catch (error) {
       await rollbackContainers?.();

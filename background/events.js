@@ -49,7 +49,7 @@ export function createEventBinder(deps) {
 
       if (message.type === "config:save") {
         return runWhenReady(() =>
-          configService.save(message.expectedRevision, message.config),
+          configService.save(message.expectedRevision, message.config, message.importId),
         ).then(
           (bundle) => ({ ok: true, bundle }),
           (error) => ({ ok: false, error: serializeConfigError(error) }),

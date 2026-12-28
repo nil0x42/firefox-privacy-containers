@@ -328,9 +328,7 @@ import { isRecord } from "../domain/values.js";
       bundle?.meta?.writer === transaction.writerId &&
       bundle.meta.revision === transaction.targetRevision;
     if (transaction.phase === "cleanup") {
-      return importIsCurrent || !transaction.remainingOldContainers?.length
-        ? "cleanup"
-        : "abandon";
+      return importIsCurrent ? "cleanup" : "abandon";
     }
     if (transaction.phase !== "commit-pending") {
       return "ambiguous";

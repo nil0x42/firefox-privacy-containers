@@ -89,7 +89,7 @@ export function createConfigService({
     return currentBundle || initialize();
   }
 
-  async function update(getNextConfig) {
+  async function update(getNextConfig, writer = writerId) {
     await initialize();
     return enqueue(() => {
       const config = getNextConfig(currentBundle);
@@ -107,13 +107,13 @@ export function createConfigService({
         meta: Config.createConfigMeta({
           revision: currentBundle.meta.revision + 1,
           updatedAt: new Date().toISOString(),
-          writer: writerId,
+          writer,
         }),
       });
     });
   }
 
-  function save(expectedRevision, config) {
+  function save(expectedRevision, config, importId) {
     return update((bundle) => {
       if (bundle.meta.revision !== expectedRevision) {
         const error = new Error(
@@ -124,7 +124,7 @@ export function createConfigService({
         throw error;
       }
       return config;
-    });
+    }, importId);
   }
 
   function removeContainer(cookieStoreId) {

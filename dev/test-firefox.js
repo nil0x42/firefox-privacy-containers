@@ -129,7 +129,7 @@ try {
   const report = await result;
   for (const name of report.passed || []) console.log(`PASS ${name}`);
   assert.ok(!report.error, report.error);
-  assert.equal(report.passed?.length, 21, "Not all browser scenarios completed");
+  assert.equal(report.passed?.length, 22, "Not all browser scenarios completed");
   console.log(`Firefox ${report.firefox}: all integration scenarios passed`);
 } catch (error) {
   console.error(output);

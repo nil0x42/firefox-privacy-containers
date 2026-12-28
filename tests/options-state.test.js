@@ -16,7 +16,6 @@ test("serializes a newer options draft behind an in-flight save", async () => {
   });
   const controller = createConfigDraftController({
     state,
-    clearStatus() {},
     setConflictStatus() {},
     setStatus() {},
     timerApi: globalThis,
@@ -55,7 +54,6 @@ test("keeps a conflicting draft dirty for an explicit reload", async () => {
   let conflictShown = false;
   const controller = createConfigDraftController({
     state,
-    clearStatus() {},
     setStatus() {},
     setConflictStatus() {
       conflictShown = true;
@@ -84,7 +82,6 @@ test("reconciles the newest remote revision received during a save", async () =>
   });
   const controller = createConfigDraftController({
     state,
-    clearStatus() {},
     setConflictStatus() {},
     setStatus() {},
     onRemoteBundleApplied() {
@@ -134,7 +131,6 @@ test("blocks a newer local draft when a remote save wins concurrently", async ()
   });
   const controller = createConfigDraftController({
     state,
-    clearStatus() {},
     setConflictStatus() {
       conflictShown = true;
       state.saveBlockedReason = "Configuration changed elsewhere.";

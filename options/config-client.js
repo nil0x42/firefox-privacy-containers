@@ -19,8 +19,8 @@ function getConfigBundle() {
   return request({ type: "config:get" });
 }
 
-function saveConfigBundle(expectedRevision, config) {
-  return request({ type: "config:save", expectedRevision, config });
+function saveConfigBundle(expectedRevision, config, importId) {
+  return request({ type: "config:save", expectedRevision, config, importId });
 }
 
 export { getConfigBundle, saveConfigBundle };

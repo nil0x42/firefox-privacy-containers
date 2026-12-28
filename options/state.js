@@ -1,6 +1,5 @@
 import { createConfigMeta, createDefaultConfig, normalizeConfigBundle } from "../domain/config.js";
 import { clone } from "../domain/values.js";
-import { createId } from "../domain/ids.js";
 
 export function createOptionsState() {
   const defaultConfig = createDefaultConfig();
@@ -19,7 +18,6 @@ export function createOptionsState() {
     saveBlockedReason: "",
     draftVersion: 0,
     dirty: false,
-    suppressSaveStatus: false,
     containerReorderInFlight: false,
     transferBusy: false,
     transferInstanceId: "",
@@ -27,7 +25,6 @@ export function createOptionsState() {
     saveInFlight: false,
     savePromise: Promise.resolve(),
     saveTimer: 0,
-    writerId: createId("options"),
     dismissedStatusSignature: "",
     lastStatusSignature: "",
     statusIsError: false,
@@ -38,7 +35,6 @@ export function createConfigDraftController({
   state,
   saveConfigBundle,
   setStatus,
-  clearStatus,
   setConflictStatus,
   onRemoteBundleApplied = () => undefined,
   timerApi,
@@ -105,7 +101,6 @@ export function createConfigDraftController({
 
   function scheduleConfigSave(delay, message) {
     state.pendingSaveMessage = message || "Saved.";
-    state.suppressSaveStatus = false;
     markDraftDirty();
 
     if (state.saveBlockedReason) {
@@ -149,10 +144,7 @@ export function createConfigDraftController({
     const expectedRevision = state.persistedMeta.revision;
     const requestedDraftVersion = state.draftVersion;
     const successMessage = state.pendingSaveMessage;
-    const suppressSaveStatus = state.suppressSaveStatus;
-    if (!suppressSaveStatus) {
-      setStatus("Saving...", false);
-    }
+    setStatus("Saving...", false);
     state.dirty = false;
 
     state.savePromise = saveConfigBundle(expectedRevision, snapshot)
@@ -161,9 +153,7 @@ export function createConfigDraftController({
         if (state.draftVersion === requestedDraftVersion) {
           state.config = clone(savedBundle.config);
         }
-        if (suppressSaveStatus) {
-          clearStatus();
-        } else if (state.draftVersion === requestedDraftVersion && !state.dirty) {
+        if (state.draftVersion === requestedDraftVersion && !state.dirty) {
           setStatus(successMessage, false);
         } else {
           setStatus("Saving...", false);
@@ -178,7 +168,6 @@ export function createConfigDraftController({
       })
       .finally(() => {
         state.saveInFlight = false;
-        state.suppressSaveStatus = false;
         reconcilePendingRemoteBundle();
       });
 
@@ -186,15 +175,10 @@ export function createConfigDraftController({
     return state.dirty ? flushConfigSave() : state.savePromise;
   }
 
-  async function persistConfigNow(message, options) {
+  function persistConfigNow(message) {
     markDraftDirty();
     state.pendingSaveMessage = message || "Saved.";
-    state.suppressSaveStatus = Boolean(options?.silentStatus);
-    if (state.saveTimer) {
-      timerApi.clearTimeout(state.saveTimer);
-      state.saveTimer = 0;
-    }
-    await flushConfigSave();
+    return flushConfigSave();
   }
 
   function discardPendingConfigDraft() {
