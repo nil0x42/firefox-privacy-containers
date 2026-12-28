@@ -165,22 +165,24 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
     }
   };
 
-  function refresh(sourceTab = pendingSource) {
+  function refresh(sourceTab = pendingSource, initialContainers) {
     if (phase || !editor.close()) return;
     pendingSource = sourceTab;
-    return run("loading", load);
+    return run("loading", () => load(initialContainers));
   }
 
-  async function load() {
+  async function load(initialContainers) {
     notify();
     table.update([], choices, filters, "Loading site data…");
     unavailable.hidden = true;
     try {
-      const containers = await browser.contextualIdentities.query({});
+      const [containers, tab] = await Promise.all([
+        initialContainers ?? browser.contextualIdentities.query({}),
+        pendingSource ? browser.tabs.get(Number(pendingSource)) : null,
+      ]);
       if (signal.aborted) return;
       choices = getContainerChoices(containers);
       if (pendingSource) {
-        const tab = await browser.tabs.get(Number(pendingSource));
         const source = pageTarget(tab);
         if (!source || !choices.has(source.storeId)) throw new Error();
         filters.stores = [source.storeId];

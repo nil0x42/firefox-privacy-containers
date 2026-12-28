@@ -1552,13 +1552,12 @@ async function createHostRuleAndFocus() {
 
 async function refreshState(options) {
   const preserveDraft = Boolean(options && options.preserveDraft);
-  const [bundle, containers, commands, identityChoices, uiState] =
+  const [bundle, containers, commands, identityChoices] =
     await Promise.all([
       getConfigBundle(),
       browser.contextualIdentities.query({}),
       browser.commands.getAll(),
       IdentityChoices.getSupportedIdentityChoices(browser),
-      OptionsUi.loadOptionsUi(browser),
     ]);
 
   if (!preserveDraft || (!state.dirty && !state.saveInFlight)) {
@@ -1570,7 +1569,6 @@ async function refreshState(options) {
   state.commands = commands;
   state.colorChoices = identityChoices.colors;
   state.iconChoices = identityChoices.icons;
-  if (!siteData) state.activeTab = uiState.activeTab;
 }
 
 async function refreshCommands() {
@@ -1743,7 +1741,11 @@ function getShortcutStateFingerprint(commands) {
 }
 
 async function initializeTransferMetadata() {
-  const stored = await browser.storage.local.get(ConfigTransfer.INSTANCE_KEY);
+  const [stored, platform] = await Promise.all([
+    browser.storage.local.get(ConfigTransfer.INSTANCE_KEY),
+    browser.runtime.getPlatformInfo(),
+  ]);
+  state.transferPlatform = platform.os;
   state.transferInstanceId = stored[ConfigTransfer.INSTANCE_KEY] || "";
   if (!state.transferInstanceId) {
     state.transferInstanceId = createId("instance");
@@ -1751,7 +1753,6 @@ async function initializeTransferMetadata() {
       [ConfigTransfer.INSTANCE_KEY]: state.transferInstanceId,
     });
   }
-  state.transferPlatform = (await browser.runtime.getPlatformInfo()).os;
 }
 
 function withContainerStateLock(task) {
@@ -2085,11 +2086,6 @@ async function applySameProfileContainers(importedContainers, liveContainers) {
   };
 }
 
-async function loadImportTransaction() {
-  const stored = await browser.storage.local.get(ConfigTransfer.TRANSACTION_KEY);
-  return stored[ConfigTransfer.TRANSACTION_KEY] || null;
-}
-
 async function saveImportTransaction(transaction) {
   await browser.storage.local.set({
     [ConfigTransfer.TRANSACTION_KEY]: transaction,
@@ -2411,10 +2407,12 @@ async function importConfigurationDocument(imported) {
 }
 
 async function recoverPendingImport() {
-  const transaction = await loadImportTransaction();
+  const stored = await browser.storage.local.get(ConfigTransfer.TRANSACTION_KEY);
+  const transaction = stored[ConfigTransfer.TRANSACTION_KEY];
   if (!transaction) {
     return "";
   }
+  state.transferPlatform = (await browser.runtime.getPlatformInfo()).os;
   const result = await recoverImportTransaction(transaction);
   if (!result.complete) {
     if (result.action === "cleanup") {
@@ -2450,7 +2448,7 @@ function downloadConfiguration(documentValue) {
   window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-async function exportConfigurationUnlocked() {
+async function exportConfiguration() {
   setStatus("Preparing export...", false);
   const snapshot = await captureStableTransferSnapshot();
   const documentValue = ConfigTransfer.createExportDocument(
@@ -2489,20 +2487,23 @@ async function exportConfigurationUnlocked() {
   );
 }
 
-async function exportConfiguration() {
+async function runConfigurationTransfer(task) {
   if (state.transferBusy) {
     return;
   }
   setTransferBusy(true);
   try {
     await flushTransferDrafts();
-    await withContainerStateLock(exportConfigurationUnlocked);
+    await withContainerStateLock(async () => {
+      await initializeTransferMetadata();
+      await task();
+    });
   } finally {
     setTransferBusy(false);
   }
 }
 
-async function importConfigurationFileUnlocked(file) {
+async function importConfiguration(file) {
   setStatus("Checking configuration...", false);
   const imported = ConfigTransfer.parseImportText(
     await file.text(),
@@ -2524,13 +2525,7 @@ async function importConfigurationFile(file) {
   if (file.size > 5 * 1024 * 1024) {
     throw new Error("The selected configuration file is too large.");
   }
-  setTransferBusy(true);
-  try {
-    await flushTransferDrafts();
-    await withContainerStateLock(() => importConfigurationFileUnlocked(file));
-  } finally {
-    setTransferBusy(false);
-  }
+  await runConfigurationTransfer(() => importConfiguration(file));
 }
 
 async function createShortcutSwapPlan(slotA, slotB) {
@@ -3000,7 +2995,7 @@ function renderHeaderTools() {
   const exportButton = createIconButton(
     "Export configuration",
     EXPORT_ICON_SVG,
-    exportConfiguration,
+    () => runConfigurationTransfer(exportConfiguration),
     "icon-button config-transfer-button",
   );
   const importButton = createIconButton(
@@ -4636,9 +4631,9 @@ function renderHostRulesTab(root, containerIntegrity) {
   }
 }
 
-async function render(target) {
+function render(target, initialContainers) {
   renderShell();
-  await renderActiveTabContent(target);
+  return renderActiveTabContent(target, initialContainers);
 }
 
 function renderShell() {
@@ -4646,7 +4641,7 @@ function renderShell() {
   syncStatusShell();
 }
 
-async function renderActiveTabContent(target) {
+async function renderActiveTabContent(target, initialContainers) {
   const layout = ensureTabLayoutRoot();
   if (!layout) {
     return;
@@ -4660,7 +4655,7 @@ async function renderActiveTabContent(target) {
       syncStickyHeaderMetrics();
       const sourceTab = target?.tabId === "site-data" ? target.targetId : "";
       if (sourceTab) setOptionsLocation("site-data", "", "replaceState");
-      await siteData.refresh(sourceTab);
+      await siteData.refresh(sourceTab, initialContainers);
     }
     return;
   }
@@ -4785,15 +4780,17 @@ function bindEvents() {
 
 async function main() {
   bindEvents();
-  await initializeTransferMetadata();
   const recoveryMessage = await withContainerStateLock(recoverPendingImport);
-  await refreshState();
   const initialTarget = OptionsUi.parseOptionsTarget(window.location.hash);
-  if (initialTarget) {
-    state.activeTab = initialTarget.tabId;
-    await OptionsUi.saveOptionsUi(browser, state);
-  }
-  await render(initialTarget);
+  const [ui] = await Promise.all([
+    initialTarget ? null : OptionsUi.loadOptionsUi(browser),
+    refreshState(),
+  ]);
+  state.activeTab = initialTarget?.tabId || ui.activeTab;
+  await Promise.all([
+    render(initialTarget, state.containers),
+    initialTarget && OptionsUi.saveOptionsUi(browser, state),
+  ]);
   await revealOptionsTarget(initialTarget);
   if (recoveryMessage) {
     setStatus(recoveryMessage, /pending|needs attention/.test(recoveryMessage));

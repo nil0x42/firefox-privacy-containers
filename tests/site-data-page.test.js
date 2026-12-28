@@ -170,6 +170,18 @@ test("page reads start alongside cookie queries and stop when leaving Site Data"
   assert.equal(q(".site-data"), null);
 });
 
+test("a direct link reuses the initial containers and refresh gets fresh identities", async (t) => {
+  const { api, manager, q } = mount(t);
+  const initial = await api.contextualIdentities.query({});
+  let queries = 0;
+  api.contextualIdentities.query = async () => { queries++; return initial; };
+  await manager.refresh("8", initial);
+  assert.match(q("#site-stores").textContent, /Default/);
+  assert.equal(queries, 0);
+  await manager.refresh();
+  assert.equal(queries, 1);
+});
+
 test("the popup target restricts the initial read, even after a failure", async (t) => {
   const { api, manager, q, jar, tabs, calls, click, all } = mount(t);
   const queries = [];

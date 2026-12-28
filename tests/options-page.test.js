@@ -5,6 +5,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { createConfigBundle } from "../domain/config.js";
 import { JSDOM } from "jsdom";
+import ConfigTransfer from "../options/config-transfer.js";
 import { main } from "../options/app.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -20,6 +21,7 @@ test("initializes the options page from Firefox-owned state", async () => {
   });
   const documentValue = dom.window.document;
   const scannedStores = [];
+  let platformReads = 0;
   const storageValues = {
     optionsUi: { activeTab: "containers" },
   };
@@ -113,6 +115,7 @@ test("initializes the options page from Firefox-owned state", async () => {
         return `moz-extension://test/${pathname}`;
       },
       async getPlatformInfo() {
+        platformReads++;
         return { os: "linux" };
       },
       async sendMessage(message) {
@@ -155,6 +158,8 @@ test("initializes the options page from Firefox-owned state", async () => {
 
   try {
     await main();
+    assert.equal(platformReads, 0);
+    assert.equal(storageValues[ConfigTransfer.INSTANCE_KEY], undefined);
 
     assert.strictEqual(documentValue.querySelectorAll(".tab-button").length, 4);
     assert.strictEqual(
@@ -212,6 +217,17 @@ test("initializes the options page from Firefox-owned state", async () => {
       proxyContainerLink.href,
       "moz-extension://test/options/app.html#containers?focus=firefox-container-1",
     );
+    let download;
+    documentValue.addEventListener("click", (event) => {
+      if (!event.target.download) return;
+      event.preventDefault();
+      download = event.target.download;
+    });
+    await tools.querySelector('[title="Export configuration"]').onclick();
+    assert.equal(platformReads, 1);
+    assert.ok(storageValues[ConfigTransfer.INSTANCE_KEY]);
+    assert.match(download, /privacy-containers-config-.*\.json/);
+    assert.equal(documentValue.querySelector(".tab-layout").dataset.activeTab, "proxies");
     const proxyCard = documentValue.querySelector(".proxy-card");
     const typeSelect = proxyCard.querySelector("select");
     typeSelect.value = "socks";
