@@ -250,6 +250,28 @@ try {
     await browser.tabs.remove(tab.id);
   });
 
+  await test("shortcut labels and help stay visible in a narrow options viewport", async () => {
+    const frame = document.createElement("iframe");
+    frame.width = "320";
+    frame.height = "900";
+    frame.src = browser.runtime.getURL("options/app.html#containers");
+    document.body.append(frame);
+    const doc = await waitFor(() => {
+      const current = frame.contentDocument;
+      return current?.querySelector(".container-card") && current;
+    }, "narrow container settings");
+    const labels = doc.querySelectorAll(".shortcut-entry-label");
+    equal(labels.length > 0, true, "shortcut labels");
+    for (const label of labels) {
+      const help = label.querySelector(".help-button").getBoundingClientRect();
+      equal(label.scrollWidth <= label.clientWidth + 1, true, label.textContent);
+      equal(help.width > 0 && help.right <= label.getBoundingClientRect().right + 1, true, "help button fits");
+    }
+    const header = doc.querySelector(".sticky-header-surface").getBoundingClientRect();
+    equal(doc.querySelector(".header-primary-action").getBoundingClientRect().right <= header.right, true, "primary action fits");
+    frame.remove();
+  });
+
   await test("new cards select their title and keep their identity after a move", async () => {
     const url = browser.runtime.getURL("options/app.html#proxies");
     const tab = await createTab(url);

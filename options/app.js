@@ -1109,13 +1109,13 @@ function createContainerCard(slotEntry, slots, ambiguousContainerIds, proxyChoic
   pwnFoxToggle.disabled = isDefault;
   const configGrid = element("div", "config-grid container-config-grid");
 
-  const leftColumn = element("div", "config-column config-main container-config-main");
+  const leftColumn = element("div", "config-column config-main");
 
   const rightColumn = element("div", "config-column config-side container-config-headers");
 
   const leftStack = element("div", "container-field-stack compact-field-stack");
 
-  const proxyShortcutGroup = element("div", "intrinsic-stack-group container-proxy-shortcut-group shortcut-list");
+  const proxyShortcutGroup = element("div", "shortcut-list");
   proxyShortcutGroup.appendChild(proxyPicker);
   leftStack.appendChild(proxyShortcutGroup);
   shortcuts.appendContainer(slotEntry, proxyShortcutGroup, leftStack);

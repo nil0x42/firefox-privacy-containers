@@ -66,7 +66,7 @@ export function createShortcutFields(state, setStatus) {
     title.append(icon, element("span", "shortcut-entry-text", label), createHelp(helpText));
 
     const input = createInput("", "Press shortcut");
-    input.className = "shortcut-capture compact-shortcut-input";
+    input.className = "shortcut-capture";
     input.setAttribute("aria-label", label);
     input.readOnly = true;
     input.onkeydown = (event) => {
@@ -93,7 +93,7 @@ export function createShortcutFields(state, setStatus) {
   function appendGlobal(layout) {
     for (const commands of GLOBAL_COLUMNS) {
       const column = element("div", "config-column global-options-column global-options-shortcuts-column");
-      const group = element("div", "intrinsic-stack-group shortcut-list");
+      const group = element("div", "shortcut-list");
       for (const [name, help] of commands) group.append(entry(name, help));
       column.append(group);
       layout.append(column);
