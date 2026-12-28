@@ -1,4 +1,4 @@
-import ConfigTransfer from "./config-transfer.js";
+import * as ConfigTransfer from "./config-transfer.js";
 
 let pendingWrites = 0;
 

@@ -6,7 +6,7 @@ import { setImmediate } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createConfigBundle } from "../domain/config.js";
 import { JSDOM } from "jsdom";
-import ConfigTransfer from "../options/config-transfer.js";
+import * as ConfigTransfer from "../options/config-transfer.js";
 import { main } from "../options/app.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));

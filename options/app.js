@@ -3,8 +3,8 @@ import { headersToMultilineText, parseHeaderLines } from "../domain/headers.js";
 import * as HostRules from "../domain/host-rules.js";
 import * as Proxies from "../domain/proxies.js";
 import { clone } from "../domain/values.js";
-import ConfigTransfer from "./config-transfer.js";
-import IdentityChoices from "./contextual-identities.js";
+import * as ConfigTransfer from "./config-transfer.js";
+import * as IdentityChoices from "./contextual-identities.js";
 import {
   getConfigBundle,
   saveConfigBundle,
@@ -1696,25 +1696,17 @@ async function importConfigurationDocument(imported) {
   } else {
     let rollbackContainers = null;
     try {
-      const containerIdMap = action === "same-profile"
-        ? ConfigTransfer.createSameProfileIdMap(
-            imported.containers,
-            snapshot.containers,
-          )
-        : ConfigTransfer.createContainerIdMap(
-            imported.containers,
-            snapshot.containers,
-          );
+      let config = imported.config;
       if (action === "same-profile") {
         rollbackContainers = await applySameProfileContainers(
           imported.containers,
           snapshot.containers,
         );
+      } else {
+        const idMap = ConfigTransfer.createContainerIdMap(imported.containers, snapshot.containers);
+        config = ConfigTransfer.remapConfig(config, idMap);
       }
-      await saveConfigBundle(
-        snapshot.revision,
-        ConfigTransfer.remapConfig(imported.config, containerIdMap),
-      );
+      await saveConfigBundle(snapshot.revision, config);
     } catch (error) {
       await rollbackContainers?.();
       throw error;

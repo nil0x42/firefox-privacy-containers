@@ -1,6 +1,6 @@
 import { CONFIG_KEY, createDefaultConfig } from "../../domain/config.js";
 import { getConfigBundle, saveConfigBundle } from "../../options/config-client.js";
-import ConfigTransfer from "../../options/config-transfer.js";
+import * as ConfigTransfer from "../../options/config-transfer.js";
 import { getOpenContainerSlotCommandName } from "../../domain/shortcuts.js";
 import { reorderContainer } from "../../options/container-order.js";
 import { cookieEntry } from "../../domain/cookies.js";
@@ -279,7 +279,7 @@ try {
     equal(await shortcut(before), "", "previous slot cleared");
   });
 
-  await test("replacing containers imports the configuration and finishes cleanup", async () => {
+  await test("imports replace foreign containers and update same-profile containers in place", async () => {
     const url = browser.runtime.getURL("options/app.html#containers");
     const tab = await createTab(url);
     await browser.tabs.update(tab.id, { active: true });
@@ -292,11 +292,14 @@ try {
     const data = ConfigTransfer.createExportDocument(config, [
       { cookieStoreId: "source", name: "Imported", color: "red", icon: "briefcase" },
     ]);
-    const input = view.document.getElementById("config-import-input");
-    const files = new view.DataTransfer();
-    files.items.add(new view.File([JSON.stringify(data)], "import.json"));
-    input.files = files.files;
-    input.dispatchEvent(new view.Event("change"));
+    function importFile(documentValue) {
+      const input = view.document.getElementById("config-import-input");
+      const files = new view.DataTransfer();
+      files.items.add(new view.File([JSON.stringify(documentValue)], "import.json"));
+      input.files = files.files;
+      input.dispatchEvent(new view.Event("change"));
+    }
+    importFile(data);
     const replace = await waitFor(() => view.document.querySelector("#decision-dialog[open] .danger"),
       "replacement confirmation");
     replace.click();
@@ -308,8 +311,19 @@ try {
     equal(live[0].name, "Imported", "new container kept");
     const saved = await getConfigBundle();
     equal(saved.config.containerSettings[live[0].cookieStoreId]?.pwnFoxColorEnabled, true, "remapped setting");
-    const journal = await browser.storage.local.get(ConfigTransfer.TRANSACTION_KEY);
-    equal(journal[ConfigTransfer.TRANSACTION_KEY], undefined, "finished transaction cleared");
+    const stored = await browser.storage.local.get([ConfigTransfer.TRANSACTION_KEY, ConfigTransfer.INSTANCE_KEY]);
+    equal(stored[ConfigTransfer.TRANSACTION_KEY], undefined, "finished transaction cleared");
+
+    importFile(ConfigTransfer.createExportDocument(saved.config, [
+      { ...live[0], name: "Renamed" },
+    ], [], undefined, { sourceInstanceId: stored[ConfigTransfer.INSTANCE_KEY] }));
+    await waitFor(() => !view.document.getElementById("app").inert, "same-profile import");
+    equal(status.className, "ok", status.textContent);
+    const renamed = await browser.contextualIdentities.get(live[0].cookieStoreId);
+    equal(renamed.name, "Renamed", "same container updated");
+    const updated = await getConfigBundle();
+    equal(updated.config.containerSettings[renamed.cookieStoreId]?.pwnFoxColorEnabled, true, "mapping kept");
+    equal(updated.meta.writer, "background", "ordinary saves retain the default writer");
   });
 
   const info = await browser.runtime.getBrowserInfo();

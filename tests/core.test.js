@@ -6,7 +6,7 @@ import * as HostRules from "../domain/host-rules.js";
 import { buildRequestContext, ensureRequestTarget } from "../domain/hosts.js";
 import * as Shortcut from "../domain/shortcuts.js";
 import { clone } from "../domain/values.js";
-import ConfigTransfer from "../options/config-transfer.js";
+import * as ConfigTransfer from "../options/config-transfer.js";
 import {
   applyContainerReorderTransaction,
   reorderContainer,
@@ -803,16 +803,6 @@ test("recognizes changed containers from the same Firefox profile by stable IDs"
   );
 
   assert.strictEqual(match.mode, "same-profile");
-  assert.deepStrictEqual(
-    ConfigTransfer.createSameProfileIdMap(
-      fixture.document.containers,
-      changed,
-    ),
-    new Map([
-      ["firefox-container-1", "firefox-container-1"],
-      ["firefox-container-2", "firefox-container-2"],
-    ]),
-  );
   assert.strictEqual(
     ConfigTransfer.analyzeContainerMatch(
       fixture.document.containers,
@@ -1465,11 +1455,7 @@ test("remaps imported associations to live IDs while preserving Firefox Default"
     fixture.document.containers,
     targetContainers,
   );
-  const remapped = ConfigTransfer.remapConfig(
-    fixture.document.config,
-    idMap,
-    "containers",
-  );
+  const remapped = ConfigTransfer.remapConfig(fixture.document.config, idMap);
 
   assert.ok(remapped.containerSettings["firefox-container-20"]);
   assert.ok(remapped.containerSettings[FIREFOX_DEFAULT_CONTAINER]);
@@ -1480,10 +1466,7 @@ test("remaps imported associations to live IDs while preserving Firefox Default"
 
 test("prepares a safe association-free import without discarding reusable config", () => {
   const fixture = createTransferFixture();
-  const unlinked = ConfigTransfer.prepareUnlinkedConfig(
-    fixture.document.config,
-    "host-rules",
-  );
+  const unlinked = ConfigTransfer.prepareUnlinkedConfig(fixture.document.config);
 
   assert.deepStrictEqual(unlinked.containerSettings, {});
   assert.strictEqual(unlinked.hostRules[0].enabled, false);

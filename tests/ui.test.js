@@ -15,9 +15,13 @@ import {
   getActionableTabValidation,
   getReopenableTabValidation,
 } from "../domain/tabs.js";
-import IdentityChoices from "../options/contextual-identities.js";
+import * as IdentityChoices from "../options/contextual-identities.js";
 import { buildInsertKeyframes, buildReorderKeyframes } from "../options/cards.js";
-import * as OptionsApp from "../options/app.js";
+import {
+  buildTabSummaries,
+  getInternalShortcutConflictIssue,
+  shouldShowExternalContainerGuessWarning,
+} from "../options/app.js";
 import { showNotification } from "../background/notifications.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -628,85 +632,79 @@ test("reports draft status for incomplete proxies and host rules", () => {
 });
 
 test("builds tab summaries from visible containers and activable entries", () => {
-  const { buildTabSummaries } = OptionsApp;
-
-  try {
-    const summaries = buildTabSummaries(
-      {
-        proxies: [
-          {
-            id: "proxy-1",
-            type: "http",
-            host: "127.0.0.1",
-            port: 8080,
-          },
-          {
-            id: "proxy-2",
-            type: "http",
-            host: "",
-            port: 8081,
-          },
-        ],
-        hostRules: [
-          {
-            id: "host-rule-1",
-            enabled: true,
-            patterns: ["example.com"],
-          },
-          {
-            id: "host-rule-2",
-            enabled: true,
-            patterns: [],
-          },
-          {
-            id: "host-rule-3",
-            enabled: false,
-            patterns: ["internal.example"],
-          },
-        ],
-      },
-      [
+  const summaries = buildTabSummaries(
+    {
+      proxies: [
         {
-          cookieStoreId: "firefox-container-1",
-          name: "Work",
+          id: "proxy-1",
+          type: "http",
+          host: "127.0.0.1",
+          port: 8080,
         },
         {
-          cookieStoreId: "firefox-container-2",
-          name: "Personal",
+          id: "proxy-2",
+          type: "http",
+          host: "",
+          port: 8081,
         },
       ],
-    );
+      hostRules: [
+        {
+          id: "host-rule-1",
+          enabled: true,
+          patterns: ["example.com"],
+        },
+        {
+          id: "host-rule-2",
+          enabled: true,
+          patterns: [],
+        },
+        {
+          id: "host-rule-3",
+          enabled: false,
+          patterns: ["internal.example"],
+        },
+      ],
+    },
+    [
+      {
+        cookieStoreId: "firefox-container-1",
+        name: "Work",
+      },
+      {
+        cookieStoreId: "firefox-container-2",
+        name: "Personal",
+      },
+    ],
+  );
 
-    assert.deepStrictEqual(summaries, [
-      {
-        id: "containers",
-        title: "Containers",
-        activeCount: 3,
-        draftCount: 0,
-        activeLabel: "3 active",
-      },
-      {
-        id: "proxies",
-        title: "Proxies",
-        activeCount: 1,
-        draftCount: 1,
-        activeLabel: "1 active",
-      },
-      {
-        id: "host-rules",
-        title: "Host Rules",
-        activeCount: 1,
-        draftCount: 1,
-        activeLabel: "1 active",
-      },
-      { id: "site-data", title: "Site Data", activeLabel: "Cookies & storage" },
-    ]);
-  } finally {
-  }
+  assert.deepStrictEqual(summaries, [
+    {
+      id: "containers",
+      title: "Containers",
+      activeCount: 3,
+      draftCount: 0,
+      activeLabel: "3 active",
+    },
+    {
+      id: "proxies",
+      title: "Proxies",
+      activeCount: 1,
+      draftCount: 1,
+      activeLabel: "1 active",
+    },
+    {
+      id: "host-rules",
+      title: "Host Rules",
+      activeCount: 1,
+      draftCount: 1,
+      activeLabel: "1 active",
+    },
+    { id: "site-data", title: "Site Data", activeLabel: "Cookies & storage" },
+  ]);
 });
 
 test("shows the external-link preference warning only for applicable Host Rules", () => {
-  const { shouldShowExternalContainerGuessWarning } = OptionsApp;
   const containers = [
     { cookieStoreId: "firefox-container-1" },
     { cookieStoreId: "firefox-container-2" },
@@ -725,222 +723,204 @@ test("shows the external-link preference warning only for applicable Host Rules"
     ],
   });
 
-  try {
-    assert.strictEqual(
-      shouldShowExternalContainerGuessWarning(buildConfig(), containers),
-      true,
-    );
-    assert.strictEqual(
-      shouldShowExternalContainerGuessWarning(
-        buildConfig({ exceptions: ["firefox-container-1"] }),
-        containers,
-      ),
-      false,
-    );
-    assert.strictEqual(
-      shouldShowExternalContainerGuessWarning(
-        buildConfig({ enabled: false }),
-        containers,
-      ),
-      false,
-    );
-    assert.strictEqual(
-      shouldShowExternalContainerGuessWarning(
-        buildConfig({ patterns: [] }),
-        containers,
-      ),
-      false,
-    );
-    assert.strictEqual(
-      shouldShowExternalContainerGuessWarning(
-        buildConfig({
-          mode: "whitelist",
-          exceptions: [FIREFOX_DEFAULT_CONTAINER],
-        }),
-        containers,
-      ),
-      true,
-    );
-    assert.strictEqual(
-      shouldShowExternalContainerGuessWarning(
-        buildConfig({
-          mode: "whitelist",
-          exceptions: [
-            FIREFOX_DEFAULT_CONTAINER,
-            "firefox-container-1",
-          ],
-        }),
-        containers,
-      ),
-      false,
-    );
-    assert.strictEqual(
-      shouldShowExternalContainerGuessWarning(
-        buildConfig({ mode: "whitelist", exceptions: [] }),
-        containers,
-      ),
-      false,
-    );
-    assert.strictEqual(
-      shouldShowExternalContainerGuessWarning(
-        buildConfig({
-          exceptions: [
-            FIREFOX_DEFAULT_CONTAINER,
-            "firefox-container-1",
-            "firefox-container-2",
-          ],
-        }),
-        containers,
-      ),
-      false,
-    );
-    assert.strictEqual(
-      shouldShowExternalContainerGuessWarning(
-        buildConfig({
-          exceptions: ["firefox-container-1", "firefox-container-missing"],
-        }),
-        containers,
-      ),
-      false,
-    );
-  } finally {
-  }
+  assert.strictEqual(
+    shouldShowExternalContainerGuessWarning(buildConfig(), containers),
+    true,
+  );
+  assert.strictEqual(
+    shouldShowExternalContainerGuessWarning(
+      buildConfig({ exceptions: ["firefox-container-1"] }),
+      containers,
+    ),
+    false,
+  );
+  assert.strictEqual(
+    shouldShowExternalContainerGuessWarning(
+      buildConfig({ enabled: false }),
+      containers,
+    ),
+    false,
+  );
+  assert.strictEqual(
+    shouldShowExternalContainerGuessWarning(
+      buildConfig({ patterns: [] }),
+      containers,
+    ),
+    false,
+  );
+  assert.strictEqual(
+    shouldShowExternalContainerGuessWarning(
+      buildConfig({
+        mode: "whitelist",
+        exceptions: [FIREFOX_DEFAULT_CONTAINER],
+      }),
+      containers,
+    ),
+    true,
+  );
+  assert.strictEqual(
+    shouldShowExternalContainerGuessWarning(
+      buildConfig({
+        mode: "whitelist",
+        exceptions: [
+          FIREFOX_DEFAULT_CONTAINER,
+          "firefox-container-1",
+        ],
+      }),
+      containers,
+    ),
+    false,
+  );
+  assert.strictEqual(
+    shouldShowExternalContainerGuessWarning(
+      buildConfig({ mode: "whitelist", exceptions: [] }),
+      containers,
+    ),
+    false,
+  );
+  assert.strictEqual(
+    shouldShowExternalContainerGuessWarning(
+      buildConfig({
+        exceptions: [
+          FIREFOX_DEFAULT_CONTAINER,
+          "firefox-container-1",
+          "firefox-container-2",
+        ],
+      }),
+      containers,
+    ),
+    false,
+  );
+  assert.strictEqual(
+    shouldShowExternalContainerGuessWarning(
+      buildConfig({
+        exceptions: ["firefox-container-1", "firefox-container-missing"],
+      }),
+      containers,
+    ),
+    false,
+  );
 });
 
 test("reports internal shortcut conflicts explicitly", () => {
-  const { getInternalShortcutConflictIssue } = OptionsApp;
+  const commands = [
+    {
+      name: Shortcut.OPEN_CURRENT_CONTAINER_TAB_COMMAND,
+      shortcut: "Ctrl+Alt+C",
+      description: "Open a new tab in the current container",
+    },
+    {
+      name: Shortcut.getOpenContainerSlotCommandName(1),
+      shortcut: "Ctrl+Alt+W",
+      description: "Open a new tab in Work",
+    },
+  ];
+  const containers = [
+    {
+      cookieStoreId: "firefox-container-1",
+      name: "Work",
+    },
+  ];
 
-  try {
-    const commands = [
-      {
-        name: Shortcut.OPEN_CURRENT_CONTAINER_TAB_COMMAND,
-        shortcut: "Ctrl+Alt+C",
-        description: "Open a new tab in the current container",
-      },
-      {
-        name: Shortcut.getOpenContainerSlotCommandName(1),
-        shortcut: "Ctrl+Alt+W",
-        description: "Open a new tab in Work",
-      },
-    ];
-    const containers = [
-      {
-        cookieStoreId: "firefox-container-1",
-        name: "Work",
-      },
-    ];
-
-    assert.strictEqual(
-      getInternalShortcutConflictIssue(
-        Shortcut.getReopenContainerSlotCommandName(1),
-        "Ctrl+Alt+W",
-        commands,
-        containers,
-      ),
-      'Shortcut "Ctrl+Alt+W" is already used by "Open a new tab in Work".',
-    );
-    assert.strictEqual(
-      getInternalShortcutConflictIssue(
-        Shortcut.getOpenContainerSlotCommandName(1),
-        "Ctrl+Alt+W",
-        commands,
-        containers,
-      ),
+  assert.strictEqual(
+    getInternalShortcutConflictIssue(
+      Shortcut.getReopenContainerSlotCommandName(1),
+      "Ctrl+Alt+W",
+      commands,
+      containers,
+    ),
+    'Shortcut "Ctrl+Alt+W" is already used by "Open a new tab in Work".',
+  );
+  assert.strictEqual(
+    getInternalShortcutConflictIssue(
+      Shortcut.getOpenContainerSlotCommandName(1),
+      "Ctrl+Alt+W",
+      commands,
+      containers,
+    ),
+    "",
+  );
+  assert.strictEqual(
+    getInternalShortcutConflictIssue(
+      Shortcut.getReopenContainerSlotCommandName(1),
       "",
-    );
-    assert.strictEqual(
-      getInternalShortcutConflictIssue(
-        Shortcut.getReopenContainerSlotCommandName(1),
-        "",
-        commands,
-        containers,
-      ),
-      "",
-    );
-  } finally {
-  }
+      commands,
+      containers,
+    ),
+    "",
+  );
 });
 
 test("builds internal shortcut conflict labels from slot assignments", () => {
-  const { getInternalShortcutConflictIssue } = OptionsApp;
+  const commands = [
+    {
+      name: Shortcut.getReopenContainerSlotCommandName(1),
+      shortcut: "Ctrl+Alt+R",
+    },
+  ];
+  const containers = [
+    {
+      cookieStoreId: "firefox-container-1",
+      name: "Work",
+    },
+  ];
 
-  try {
-    const commands = [
-      {
-        name: Shortcut.getReopenContainerSlotCommandName(1),
-        shortcut: "Ctrl+Alt+R",
-      },
-    ];
-    const containers = [
-      {
-        cookieStoreId: "firefox-container-1",
-        name: "Work",
-      },
-    ];
-
-    assert.strictEqual(
-      getInternalShortcutConflictIssue(
-        Shortcut.getOpenContainerSlotCommandName(2),
-        "Ctrl+Alt+R",
-        commands,
-        containers,
-      ),
-      'Shortcut "Ctrl+Alt+R" is already used by "Reopen the current tab in Work".',
-    );
-  } finally {
-  }
+  assert.strictEqual(
+    getInternalShortcutConflictIssue(
+      Shortcut.getOpenContainerSlotCommandName(2),
+      "Ctrl+Alt+R",
+      commands,
+      containers,
+    ),
+    'Shortcut "Ctrl+Alt+R" is already used by "Reopen the current tab in Work".',
+  );
 });
 
 test("builds readable internal shortcut conflict labels for fixed tab commands", () => {
-  const { getInternalShortcutConflictIssue } = OptionsApp;
+  const conflictCases = [
+    {
+      name: Shortcut.GO_ONE_TAB_LEFT_COMMAND,
+      shortcut: "Ctrl+Alt+Left",
+      expected:
+        'Shortcut "Ctrl+Alt+Left" is already used by "Go one tab to the left".',
+    },
+    {
+      name: Shortcut.GO_ONE_TAB_RIGHT_COMMAND,
+      shortcut: "Ctrl+Alt+Right",
+      expected:
+        'Shortcut "Ctrl+Alt+Right" is already used by "Go one tab to the right".',
+    },
+    {
+      name: Shortcut.MOVE_TAB_LEFT_COMMAND,
+      shortcut: "Ctrl+Shift+PageUp",
+      expected:
+        'Shortcut "Ctrl+Shift+PageUp" is already used by "Move tab left".',
+    },
+    {
+      name: Shortcut.MOVE_TAB_RIGHT_COMMAND,
+      shortcut: "Ctrl+Shift+PageDown",
+      expected:
+        'Shortcut "Ctrl+Shift+PageDown" is already used by "Move tab right".',
+    },
+    {
+      name: Shortcut.TOGGLE_TAB_PINNED_COMMAND,
+      shortcut: "Ctrl+Alt+P",
+      expected:
+        'Shortcut "Ctrl+Alt+P" is already used by "Pin/Unpin tab".',
+    },
+  ];
 
-  try {
-    const conflictCases = [
-      {
-        name: Shortcut.GO_ONE_TAB_LEFT_COMMAND,
-        shortcut: "Ctrl+Alt+Left",
-        expected:
-          'Shortcut "Ctrl+Alt+Left" is already used by "Go one tab to the left".',
-      },
-      {
-        name: Shortcut.GO_ONE_TAB_RIGHT_COMMAND,
-        shortcut: "Ctrl+Alt+Right",
-        expected:
-          'Shortcut "Ctrl+Alt+Right" is already used by "Go one tab to the right".',
-      },
-      {
-        name: Shortcut.MOVE_TAB_LEFT_COMMAND,
-        shortcut: "Ctrl+Shift+PageUp",
-        expected:
-          'Shortcut "Ctrl+Shift+PageUp" is already used by "Move tab left".',
-      },
-      {
-        name: Shortcut.MOVE_TAB_RIGHT_COMMAND,
-        shortcut: "Ctrl+Shift+PageDown",
-        expected:
-          'Shortcut "Ctrl+Shift+PageDown" is already used by "Move tab right".',
-      },
-      {
-        name: Shortcut.TOGGLE_TAB_PINNED_COMMAND,
-        shortcut: "Ctrl+Alt+P",
-        expected:
-          'Shortcut "Ctrl+Alt+P" is already used by "Pin/Unpin tab".',
-      },
-    ];
-
-    conflictCases.forEach(({ name, shortcut, expected }) => {
-      assert.strictEqual(
-        getInternalShortcutConflictIssue(
-          Shortcut.OPEN_CURRENT_CONTAINER_TAB_COMMAND,
-          shortcut,
-          [{ name, shortcut }],
-          [],
-        ),
-        expected,
-      );
-    });
-  } finally {
-  }
+  conflictCases.forEach(({ name, shortcut, expected }) => {
+    assert.strictEqual(
+      getInternalShortcutConflictIssue(
+        Shortcut.OPEN_CURRENT_CONTAINER_TAB_COMMAND,
+        shortcut,
+        [{ name, shortcut }],
+        [],
+      ),
+      expected,
+    );
+  });
 });
 
 test("preserves missing proxy references as blocking assignments", () => {
