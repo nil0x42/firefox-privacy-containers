@@ -106,10 +106,10 @@ export function createSiteTable(root, { renderTag, open, onDelete }) {
     return row;
   }
 
-  function renderPage() {
+  function renderPage(keepScroll = false) {
     const start = page * PAGE_SIZE;
     body.replaceChildren(...entries.slice(start, start + PAGE_SIZE).map(createRow));
-    root.querySelector(".site-scroll").scrollTop = 0;
+    if (!keepScroll) root.querySelector(".site-scroll").scrollTop = 0;
     empty.hidden = entries.length > 0;
     pages.hidden = entries.length <= PAGE_SIZE;
     pages.querySelector("span").textContent = `${start + 1}–${Math.min(start + PAGE_SIZE, entries.length)} of ${entries.length}`;
@@ -148,10 +148,12 @@ export function createSiteTable(root, { renderTag, open, onDelete }) {
   prev.onclick = () => { page--; renderPage(); };
   next.onclick = () => { page++; renderPage(); };
 
-  function showResults() {
+  function showResults(refresh = false) {
     const { visible, counts } = filterEntries(rows, filters);
     entries = visible;
-    page = 0;
+    const previousPage = page;
+    const lastPage = Math.max(0, Math.ceil(entries.length / PAGE_SIZE) - 1);
+    page = refresh ? Math.min(page, lastPage) : 0;
     anchor = null;
     const hosts = new Set(entries.map((entry) => entry.host)).size;
     const stores = new Set(entries.map((entry) => entry.storeId)).size;
@@ -162,22 +164,24 @@ export function createSiteTable(root, { renderTag, open, onDelete }) {
         if (!remaining.has(entry)) selection.delete(entry);
       }
     }
-    renderPage();
+    renderPage(refresh && previousPage === page);
     return counts;
   }
 
   function update(source, containers, criteria, message) {
+    const refresh = filters === criteria && source !== rows && !message;
     filters = criteria;
     choices = containers;
     // Filter the same ordered snapshot on each keystroke.
     if (source !== rows) {
+      selection.clear();
       rows = source;
       sort();
     }
     empty.textContent = message || (filters.domains.length && !filters.search.trim()
       ? "No entries visible. Use Clear sites… to clear saved storage and IndexedDB."
       : "No matching entries. Try changing the filters.");
-    return showResults();
+    return showResults(refresh);
   }
 
   return { update, clearActive, resetSelection };

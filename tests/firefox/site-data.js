@@ -259,4 +259,22 @@ export async function testSiteData({ test, page, equal, admin, user, createTab, 
     equal(remaining.filter((item) => item.name === "view").length, 3, "Default kept");
     await close();
   });
+
+  await test("refresh keeps the page and scroll position but drops stale selections", async () => {
+    await onPage(other, () => {
+      for (let i = 1; i <= 230; i++) window.localStorage.setItem("page-key-" + i, "value");
+    });
+    const { get, set, close } = await openManager(other);
+    set(get("#site-search"), "page-key-");
+    get("#site-next").click();
+    get("tbody input").click();
+    const scroll = get(".site-scroll");
+    scroll.scrollTop = 320;
+    equal(scroll.scrollTop, 320, "table scrolled");
+    await get('[title="Refresh site data"]').onclick();
+    equal(get(".site-name").textContent, "page-key-101", "second page");
+    equal(scroll.scrollTop, 320, "unchanged scroll position");
+    equal(get("#site-delete").hidden, true, "no previous selection");
+    await close();
+  });
 }

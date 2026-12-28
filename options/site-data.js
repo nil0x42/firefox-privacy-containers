@@ -110,7 +110,7 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
   function changeFilters(change) {
     if (!data || !editor.close()) return false;
     notify();
-    Object.assign(filters, change);
+    filters = { ...filters, ...change };
     if (expandsScope(change.stores, data.stores) || expandsScope(change.domains, data.domains)) {
       refresh();
     } else applyFilters();
@@ -175,7 +175,7 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
 
   async function load(initialContainers) {
     notify();
-    table.update([], choices, filters, "Loading site data…");
+    view.querySelector("#site-count").textContent = data ? "Refreshing site data…" : "Loading site data…";
     unavailable.hidden = true;
     try {
       const [containers, tab] = await Promise.all([
@@ -187,8 +187,7 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
       if (pendingSource) {
         const source = pageTarget(tab);
         if (!source || !choices.has(source.storeId)) throw new Error();
-        filters.stores = [source.storeId];
-        filters.domains = [source.host];
+        filters = { ...filters, stores: [source.storeId], domains: [source.host] };
         pendingSource = "";
       }
       const { stores, domains } = filters;

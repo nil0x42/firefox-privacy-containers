@@ -146,6 +146,36 @@ test("global and shift selection span pages, survive sorting and drop hidden row
   assert.equal(all("tbody input:checked").length, 4);
 });
 
+test("refresh and individual edits keep the visible page until its last entry is deleted", async (t) => {
+  const { jar, manager, q, click, field, input } = mount(t);
+  for (let i = 1; i <= 101; i++) jar.push(cookie({ name: "key" + i }));
+  await manager.refresh();
+  click("#site-next");
+  click("tbody input");
+  const row = q(".site-name");
+  const refreshing = manager.refresh();
+  assert.equal(q(".site-name"), row);
+  await refreshing;
+  assert.equal(q(".site-name").textContent, "key101");
+  assert.equal(q("tbody input").checked, false);
+
+  click(".site-name");
+  click("#site-editor .primary");
+  await settle();
+  input(field("Value"), "updated");
+  click("#site-editor [type=submit]");
+  await settle();
+  assert.equal(jar.find(({ name }) => name === "key101").value, "updated");
+  assert.equal(q(".site-name").textContent, "key101");
+  click("tbody input");
+  click("#site-delete");
+  await settle();
+  click("#decision-actions .danger");
+  await settle();
+  assert.equal(q("#site-pages").hidden, true);
+  assert.equal(q(".site-name").textContent, "key1");
+});
+
 test("page reads start alongside cookie queries and stop when leaving Site Data", async (t) => {
   const { api, manager, q, calls, tabs } = mount(t);
   for (let id = 9; id < 24; id++) tabs.push({ ...tabs[0], id });
