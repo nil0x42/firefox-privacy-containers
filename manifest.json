@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Privacy Containers",
-  "version": "0.2.0",
-  "description": "Isolated browser containers with per-container proxy routing",
+  "version": "0.3.0",
+  "description": "Choose a proxy, set headers and site rules, and manage cookies and storage for each Firefox Container.",
   "icons": {
     "48": "res/icon-48.png",
     "96": "res/icon-96.png",

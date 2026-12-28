@@ -28,6 +28,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const OPTIONS_CSS_PATH = path.join(__dirname, "..", "options", "app.css");
 
+function readProjectJson(filename) {
+  return JSON.parse(fs.readFileSync(path.join(__dirname, "..", filename), "utf8"));
+}
+
 function parseHexColor(value) {
   const normalized = value.replace("#", "");
   return [0, 2, 4].map((offset) =>
@@ -87,10 +91,17 @@ test("replaces notifications by purpose", async () => {
 });
 
 
+test("preserves the published add-on ID and keeps release versions in sync", () => {
+  const manifest = readProjectJson("manifest.json");
+  const lock = readProjectJson("package-lock.json");
+  assert.strictEqual(manifest.browser_specific_settings.gecko.id, "privacy-containers@addon");
+  assert.strictEqual(manifest.version, readProjectJson("package.json").version);
+  assert.strictEqual(lock.version, manifest.version);
+  assert.strictEqual(lock.packages[""].version, manifest.version);
+});
+
 test("declares a Firefox Manifest V3 event page without widening host access", () => {
-  const manifest = JSON.parse(
-    fs.readFileSync(path.join(__dirname, "..", "manifest.json"), "utf8"),
-  );
+  const manifest = readProjectJson("manifest.json");
 
   assert.strictEqual(manifest.manifest_version, 3);
   assert.strictEqual(manifest.background.persistent, undefined);
@@ -99,6 +110,8 @@ test("declares a Firefox Manifest V3 event page without widening host access", (
   assert.strictEqual(manifest.background.type, "module");
   assert.ok(manifest.action);
   assert.deepStrictEqual(manifest.host_permissions, ["<all_urls>"]);
+  assert.deepStrictEqual(manifest.optional_permissions, ["browsingData"]);
+  assert.ok(!manifest.permissions.includes("browsingData"));
   assert.strictEqual(manifest.permissions.includes("<all_urls>"), false);
   assert.ok(manifest.permissions.includes("webRequestBlocking"));
   assert.deepStrictEqual(manifest.icons, {
