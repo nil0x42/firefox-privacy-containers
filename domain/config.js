@@ -10,14 +10,6 @@ import { isRecord, normalizeBoolean, normalizeText } from "./values.js";
 export const CONFIG_KEY = "config";
 export const CONFIG_SCHEMA_VERSION = 4;
 
-export function createDefaultContainerSetting() {
-  return {
-    proxyId: "",
-    headers: [],
-    pwnFoxColorEnabled: false,
-  };
-}
-
 function normalizeContainerSetting(setting) {
   const source = setting && typeof setting === "object" ? setting : {};
   return {
@@ -144,12 +136,13 @@ export function validateConfig(config) {
 }
 
 export function getContainerSetting(config, cookieStoreId) {
-  const settings =
-    config && config.containerSettings && typeof config.containerSettings === "object"
-      ? config.containerSettings
-      : {};
+  return config.containerSettings[cookieStoreId] ?? normalizeContainerSetting();
+}
 
-  return normalizeContainerSetting(settings[cookieStoreId]);
+export function updateContainerSetting(config, cookieStoreId, changes) {
+  const setting = { ...getContainerSetting(config, cookieStoreId), ...changes };
+  if (hasContainerSettingData(setting)) config.containerSettings[cookieStoreId] = setting;
+  else delete config.containerSettings[cookieStoreId];
 }
 
 export function cleanupRemovedContainer(config, cookieStoreId) {
@@ -163,13 +156,9 @@ export function cleanupRemovedProxy(config, proxyId) {
   const normalized = normalizeConfig(config);
   normalized.proxies = normalized.proxies.filter((proxy) => proxy.id !== proxyId);
 
-  Object.keys(normalized.containerSettings).forEach((cookieStoreId) => {
-    if (normalized.containerSettings[cookieStoreId].proxyId === proxyId) {
-      const setting = normalized.containerSettings[cookieStoreId];
-      setting.proxyId = "";
-      if (!hasContainerSettingData(setting)) delete normalized.containerSettings[cookieStoreId];
-    }
-  });
+  for (const [id, setting] of Object.entries(normalized.containerSettings)) {
+    if (setting.proxyId === proxyId) updateContainerSetting(normalized, id, { proxyId: "" });
+  }
 
   return normalized;
 }

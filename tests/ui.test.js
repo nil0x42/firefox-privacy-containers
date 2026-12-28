@@ -1206,6 +1206,25 @@ test("default bypass hosts stay independent across proxies and saved configurati
   assert.ok(!changed.includes(Proxies.DEFAULT_TELEMETRY_HOSTS[0]));
 });
 
+test("editing a container preserves its other settings and drops an empty override", () => {
+  const config = Config.createDefaultConfig();
+  const id = "firefox-container-1";
+  const headers = [{ id: "h1", name: "X-Test", value: "1" }];
+  const defaults = Config.getContainerSetting(config, id);
+  assert.deepEqual(config.containerSettings, {});
+  Config.updateContainerSetting(config, id, { proxyId: "proxy-1" });
+  Config.updateContainerSetting(config, id, { headers });
+  Config.updateContainerSetting(config, id, { pwnFoxColorEnabled: true });
+  const cleaned = Config.cleanupRemovedProxy(config, "proxy-1");
+  assert.deepEqual(cleaned.containerSettings[id], { proxyId: "", headers, pwnFoxColorEnabled: true });
+  assert.equal(config.containerSettings[id].proxyId, "proxy-1");
+  Config.updateContainerSetting(cleaned, id, { headers: [] });
+  assert.equal(cleaned.containerSettings[id].pwnFoxColorEnabled, true);
+  Config.updateContainerSetting(cleaned, id, { pwnFoxColorEnabled: false });
+  assert.deepEqual(cleaned.containerSettings, {});
+  assert.deepEqual(Config.getContainerSetting(cleaned, id), defaults);
+});
+
 test("cleans removed container references", () => {
   const cleaned = Config.cleanupRemovedContainer(
     {

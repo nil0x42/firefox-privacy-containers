@@ -678,26 +678,6 @@ function createToggleOption(labelText, checkbox, helpText) {
   });
 }
 
-function ensureContainerSetting(cookieStoreId) {
-  if (!state.config.containerSettings[cookieStoreId]) {
-    state.config.containerSettings[cookieStoreId] =
-      Config.createDefaultContainerSetting();
-  }
-
-  return state.config.containerSettings[cookieStoreId];
-}
-
-function pruneContainerSetting(cookieStoreId) {
-  const setting = state.config.containerSettings[cookieStoreId];
-  if (!setting) {
-    return;
-  }
-
-  if (!setting.proxyId && !setting.headers.length && !setting.pwnFoxColorEnabled) {
-    delete state.config.containerSettings[cookieStoreId];
-  }
-}
-
 function findProxyTitleConflict(title, excludedProxyId) {
   const normalizedTitle = Proxies.normalizeProxyTitleKey(title);
   if (!normalizedTitle) {
@@ -1150,40 +1130,17 @@ function renderGlobalOptions(root) {
   root.appendChild(panel);
 }
 
-function formatHeaderErrors(errors) {
-  const lastError = Array.isArray(errors) ? errors[errors.length - 1] : null;
-  if (!lastError) {
-    return "";
-  }
-
-  return `Line ${lastError.line}: ${lastError.message}`;
+function formatLineError(errors) {
+  const error = errors.at(-1);
+  return `Line ${error.line}: ${error.message}`;
 }
 
-function bindHeaderTextarea(
-  textarea,
-  currentHeaders,
-  applyHeaders,
-  errorNode,
-  prefix,
-  onLayoutChange,
-) {
+function bindHeaderTextarea(textarea, currentHeaders, applyHeaders, errorNode, prefix) {
   textarea.oninput = () => {
     const result = parseHeaderLines(textarea.value, currentHeaders(), prefix);
-
-    if (!result.valid) {
-      errorNode.textContent = formatHeaderErrors(result.errors);
-      errorNode.hidden = false;
-      if (typeof onLayoutChange === "function") {
-        onLayoutChange();
-      }
-      return;
-    }
-
-    errorNode.hidden = true;
-    errorNode.textContent = "";
-    if (typeof onLayoutChange === "function") {
-      onLayoutChange();
-    }
+    errorNode.hidden = result.valid;
+    errorNode.textContent = result.valid ? "" : formatLineError(result.errors);
+    if (!result.valid) return;
     applyHeaders(result.headers);
     scheduleConfigSave(400, "Headers saved.");
   };
@@ -1277,12 +1234,10 @@ function createContainerCard(
   }
 
   const proxyWarning = proxyIssue ? element("p", "status-note is-invalid", proxyIssue) : null;
-  const proxyPicker = createProxyPicker(proxyChoices, setting.proxyId, (nextProxyId) => {
+  const proxyPicker = createProxyPicker(proxyChoices, setting.proxyId, (proxyId) => {
     proxyBadge?.remove();
     proxyWarning?.remove();
-    const nextSetting = ensureContainerSetting(slotEntry.cookieStoreId);
-    nextSetting.proxyId = nextProxyId;
-    pruneContainerSetting(slotEntry.cookieStoreId);
+    Config.updateContainerSetting(state.config, slotEntry.cookieStoreId, { proxyId });
     scheduleConfigSave(0, "Container saved.");
   }, () => createProxyAndFocus().catch((error) => setStatus(error.message, true)));
   const headersTextarea = createTextarea(
@@ -1373,19 +1328,13 @@ function createContainerCard(
   bindHeaderTextarea(
     headersTextarea,
     () => Config.getContainerSetting(state.config, slotEntry.cookieStoreId).headers,
-    (headers) => {
-      const nextSetting = ensureContainerSetting(slotEntry.cookieStoreId);
-      nextSetting.headers = headers;
-      pruneContainerSetting(slotEntry.cookieStoreId);
-    },
+    (headers) => Config.updateContainerSetting(state.config, slotEntry.cookieStoreId, { headers }),
     headersError,
     `container-${slotEntry.cookieStoreId}-header`,
   );
 
   pwnFoxToggle.onchange = () => {
-    const nextSetting = ensureContainerSetting(slotEntry.cookieStoreId);
-    nextSetting.pwnFoxColorEnabled = pwnFoxToggle.checked;
-    pruneContainerSetting(slotEntry.cookieStoreId);
+    Config.updateContainerSetting(state.config, slotEntry.cookieStoreId, { pwnFoxColorEnabled: pwnFoxToggle.checked });
     scheduleConfigSave(0, "Container saved.");
   };
 
@@ -1903,7 +1852,7 @@ function createHostRuleCard(
     const targetIndex = state.config.hostRules.findIndex((entry) => entry.id === rule.id);
     if (!parsed.valid || targetIndex < 0) {
       error.hidden = false;
-      error.textContent = parsed.valid ? "This Host Rule no longer exists." : formatHeaderErrors(parsed.errors);
+      error.textContent = parsed.valid ? "This Host Rule no longer exists." : formatLineError(parsed.errors);
       return false;
     }
 
