@@ -5,6 +5,7 @@ import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { createConfigBundle } from "../domain/config.js";
+import { clone } from "../domain/values.js";
 import { JSDOM } from "jsdom";
 import * as ConfigTransfer from "../options/config-transfer.js";
 import { main } from "../options/app.js";
@@ -28,7 +29,7 @@ test("initializes the options page from Firefox-owned state", async () => {
   const storageValues = {
     optionsUi: { activeTab: "containers" },
   };
-  const bundle = createConfigBundle({
+  let bundle = createConfigBundle({
     proxies: [{
       id: "proxy-1",
       title: "Burp",
@@ -59,7 +60,6 @@ test("initializes the options page from Firefox-owned state", async () => {
     iconUrl: "resource://usercontext-content/briefcase.svg",
     name: "Work",
   }];
-  let savedRevision = bundle.meta.revision;
 
   Object.defineProperty(dom.window.navigator, "locks", {
     configurable: true,
@@ -130,20 +130,15 @@ test("initializes the options page from Firefox-owned state", async () => {
         return { os: "linux" };
       },
       async sendMessage(message) {
-        if (message.type === "config:get") {
-          return { ok: true, bundle };
-        }
         if (message.type === "config:save") {
-          savedRevision += 1;
-          return {
-            ok: true,
-            bundle: createConfigBundle(message.config, {
-              revision: savedRevision,
-              writer: "options",
-            }),
-          };
+          bundle = createConfigBundle(message.config, {
+            revision: bundle.meta.revision + 1,
+            writer: "options",
+          });
+        } else if (message.type !== "config:get") {
+          throw new Error(`Unexpected message: ${message.type}`);
         }
-        throw new Error(`Unexpected message: ${message.type}`);
+        return { ok: true, bundle: clone(bundle) };
       },
     },
     storage: {

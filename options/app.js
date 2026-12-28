@@ -281,7 +281,7 @@ function syncStatusShell() {
   shell.hidden = !isVisible;
   actions.hidden = !hasAction;
   refreshButton.hidden = !hasAction;
-  refreshButton.disabled = state.saveInFlight;
+  refreshButton.disabled = Boolean(state.savePromise);
   dismissButton.hidden = !hasMessage;
 }
 
@@ -296,7 +296,6 @@ const {
   persistConfigNow,
   receiveRemoteBundle,
   scheduleConfigSave,
-  setPersistedBundle,
   syncDraftWithPersistedBundle,
 } = createConfigDraftController({
   state,
@@ -958,7 +957,7 @@ async function createContainerAndFocus() {
       title: nextTitle,
     };
   });
-  await refreshState({ preserveDraft: true });
+  await refreshState();
 
   const cookieStoreId =
     created?.cookieStoreId ||
@@ -1067,7 +1066,7 @@ async function moveContainerCard({ slotEntry, index, direction, card }) {
     const warnings = result.warnings.slice();
 
     try {
-      await refreshState({ preserveDraft: true });
+      await refreshState();
       await renderActiveTabContent();
       restorePosition();
     } catch (_) {
@@ -1137,8 +1136,7 @@ async function createHostRuleAndFocus() {
   });
 }
 
-async function refreshState(options) {
-  const preserveDraft = Boolean(options && options.preserveDraft);
+async function refreshState() {
   const [bundle, containers, commands, identityChoices] =
     await Promise.all([
       getConfigBundle(),
@@ -1147,11 +1145,7 @@ async function refreshState(options) {
       IdentityChoices.getSupportedIdentityChoices(browser),
     ]);
 
-  if (!preserveDraft || (!state.dirty && !state.saveInFlight)) {
-    syncDraftWithPersistedBundle(bundle);
-  } else {
-    setPersistedBundle(bundle);
-  }
+  syncDraftWithPersistedBundle(bundle);
   state.containers = containers;
   state.commands = commands;
   state.colorChoices = identityChoices.colors;
@@ -1218,7 +1212,7 @@ async function flushPendingChanges() {
 
 function getCurrentTransferSnapshot() {
   return {
-    revision: state.persistedMeta.revision,
+    revision: state.revision,
     containers: state.containers.slice(),
     containerFingerprint: getContainerStateFingerprint(state.containers),
     commands: state.commands.slice(),
@@ -1626,7 +1620,7 @@ async function flushPendingIdentitySaves() {
 
 async function reloadPersistedState() {
   const hasUnsavedChanges =
-    state.dirty || state.saveInFlight || state.pendingIdentitySaves.size > 0;
+    state.dirty || Boolean(state.savePromise) || state.pendingIdentitySaves.size > 0;
   if (hasUnsavedChanges && !window.confirm(CONFIG_RELOAD_CONFIRMATION)) {
     return false;
   }
