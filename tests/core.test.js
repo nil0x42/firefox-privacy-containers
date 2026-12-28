@@ -425,6 +425,18 @@ test("serializes configuration writes and rejects stale revisions", async () => 
   assert.deepStrictEqual(applied, [1, 2]);
 });
 
+test("restarting the background page reads a saved configuration without rewriting it", async () => {
+  const local = createLocalStorageMock();
+  const start = () => createConfigService({ browser: { storage: { local } }, writerId: "background" });
+  const saved = await start().save(0, {
+    proxies: [{ id: "p1", title: "Work", host: "127.0.0.1", port: 8080 }],
+    containerSettings: { "firefox-container-1": { proxyId: "p1" } },
+    hostRules: [{ id: "r1", patterns: ["*.example.test"] }],
+  });
+  local.set = () => assert.fail("Current settings should not need migration.");
+  assert.deepStrictEqual(await start().initialize(), saved);
+});
+
 test("prepares config changes before storage and isolates reconciliation failures", async () => {
   const initialBundle = Config.createConfigBundle(Config.createDefaultConfig(), {
     revision: 0,

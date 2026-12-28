@@ -102,13 +102,14 @@ export function createConfigService({
         throw error;
       }
 
+      // Match createConfigBundle's field order for the startup migration check.
       return commitBundle({
-        config: validation.config,
         meta: Config.createConfigMeta({
           revision: currentBundle.meta.revision + 1,
           updatedAt: new Date().toISOString(),
           writer,
         }),
+        config: validation.config,
       });
     });
   }
