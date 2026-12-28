@@ -98,23 +98,18 @@ export function createEventBinder(deps) {
         ["blocking"],
       );
 
-      browser.contextualIdentities.onCreated.addListener((change) => {
-        return runEventWhenReady("Failed to register created container", () =>
-          lifecycle.handleContainerCreated(change.contextualIdentity),
+      const onContainerChanged = ({ contextualIdentity }) =>
+        runEventWhenReady("Failed to update container", () =>
+          lifecycle.handleContainerChanged(contextualIdentity),
         );
-      });
+      browser.contextualIdentities.onCreated.addListener(onContainerChanged);
+      browser.contextualIdentities.onUpdated.addListener(onContainerChanged);
 
       browser.contextualIdentities.onRemoved.addListener((change) => {
         return runEventWhenReady("Failed to clean up removed container", () =>
           lifecycle.handleContainerRemoved(
             change.contextualIdentity.cookieStoreId,
           ),
-        );
-      });
-
-      browser.contextualIdentities.onUpdated.addListener((change) => {
-        return runEventWhenReady("Failed to register updated container", () =>
-          lifecycle.handleContainerUpdated(change.contextualIdentity),
         );
       });
 

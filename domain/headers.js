@@ -1,4 +1,4 @@
-import { getContainerSlots } from "./containers.js";
+import { FIREFOX_DEFAULT_CONTAINER } from "./containers.js";
 import { createId } from "./ids.js";
 import { normalizeText } from "./values.js";
 
@@ -186,15 +186,16 @@ export function getPwnFoxColorValue(firefoxColor) {
   return FIREFOX_TO_PWNFOX_COLORS[normalizeText(firefoxColor)] || "";
 }
 
-export function compileHeaderRuntime(config, containers) {
-  const colors = new Map(getContainerSlots(containers).map((slot) => [slot.cookieStoreId, slot.color]));
-  const ids = new Set([...colors.keys(), ...Object.keys(config.containerSettings)]);
+export function compileHeaderRuntime(config, containersById) {
+  const ids = new Set([
+    FIREFOX_DEFAULT_CONTAINER, ...containersById.keys(), ...Object.keys(config.containerSettings),
+  ]);
   const globalPlan = compileHeaderPlan(config.globalHeaders, [], "");
   const planByContainerId = {};
 
   for (const id of ids) {
     const setting = config.containerSettings[id];
-    const color = setting?.pwnFoxColorEnabled ? getPwnFoxColorValue(colors.get(id)) : "";
+    const color = setting?.pwnFoxColorEnabled ? getPwnFoxColorValue(containersById.get(id)?.color) : "";
     const plan = color || setting?.headers.length
       ? compileHeaderPlan(config.globalHeaders, setting.headers, color)
       : globalPlan;

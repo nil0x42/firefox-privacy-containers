@@ -1222,24 +1222,10 @@ function getCommandConflictLabel(
     return description.trim();
   }
 
-  const fixedDescription = Shortcut.getFixedShortcutCommandDescription(commandName);
-  if (fixedDescription) {
-    return fixedDescription;
-  }
-
   const slot = Shortcut.getSlotNumberFromCommandName(commandName);
-  const slotEntry = Container.getContainerSlot(containers, slot);
-  const containerLabel = slotEntry?.name || `container slot ${slot}`;
-
-  if (Shortcut.isOpenContainerSlotCommand(commandName)) {
-    return `Open a new tab in ${containerLabel}`;
-  }
-
-  if (Shortcut.isReopenContainerSlotCommand(commandName)) {
-    return `Reopen the current tab in ${containerLabel}`;
-  }
-
-  return "another Privacy Containers shortcut";
+  const container = slot && Container.getContainerSlot(containers, slot);
+  return Shortcut.getShortcutCommandDescription(commandName, container?.name || `container slot ${slot}`)
+    || "another Privacy Containers shortcut";
 }
 
 function getInternalShortcutConflictIssue(

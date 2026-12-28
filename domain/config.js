@@ -1,8 +1,6 @@
-import { compileShortcutRuntime } from "./containers.js";
-import { compileHeaderRuntime, isValidHeaderValue, normalizeHeaderEntries } from "./headers.js";
-import { compileHostRuleRuntime, normalizeHostRules } from "./host-rules.js";
+import { isValidHeaderValue, normalizeHeaderEntries } from "./headers.js";
+import { normalizeHostRules } from "./host-rules.js";
 import {
-  compileProxyRuntime,
   normalizeProxy,
   normalizeProxyId,
   normalizeProxyTitleKey,
@@ -154,20 +152,11 @@ export function getContainerSetting(config, cookieStoreId) {
   return normalizeContainerSetting(settings[cookieStoreId]);
 }
 
-export function compileRuntime(config, containers) {
-  const normalized = normalizeConfig(config);
-  return {
-    proxyRuntime: compileProxyRuntime(normalized),
-    headerRuntime: compileHeaderRuntime(normalized, containers),
-    hostRuleRuntime: compileHostRuleRuntime(normalized),
-    shortcutRuntime: compileShortcutRuntime(containers),
-  };
-}
-
 export function cleanupRemovedContainer(config, cookieStoreId) {
-  const normalized = normalizeConfig(config);
-  delete normalized.containerSettings[cookieStoreId];
-  return normalized;
+  if (!Object.hasOwn(config.containerSettings, cookieStoreId)) return config;
+  const containerSettings = { ...config.containerSettings };
+  delete containerSettings[cookieStoreId];
+  return { ...config, containerSettings };
 }
 
 export function cleanupRemovedProxy(config, proxyId) {

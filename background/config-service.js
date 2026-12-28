@@ -1,5 +1,4 @@
 import * as Config from "../domain/config.js";
-import { clone } from "../domain/values.js";
 import { OPTIONS_UI_KEY, normalizeActiveTab } from "../domain/ui-state.js";
 
 export function createConfigService({
@@ -93,7 +92,9 @@ export function createConfigService({
   async function update(getNextConfig) {
     await initialize();
     return enqueue(() => {
-      const validation = Config.validateConfig(getNextConfig(currentBundle));
+      const config = getNextConfig(currentBundle);
+      if (config === currentBundle.config) return currentBundle;
+      const validation = Config.validateConfig(config);
       if (!validation.valid) {
         const error = new Error(validation.errors.join("\n"));
         error.code = "CONFIG_INVALID";
@@ -126,9 +127,9 @@ export function createConfigService({
     });
   }
 
-  function mutate(mutator) {
-    return update((bundle) => mutator(clone(bundle.config)));
+  function removeContainer(cookieStoreId) {
+    return update(({ config }) => Config.cleanupRemovedContainer(config, cookieStoreId));
   }
 
-  return { getBundle, initialize, mutate, save };
+  return { getBundle, initialize, removeContainer, save };
 }

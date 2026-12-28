@@ -13,6 +13,7 @@ import { createBackgroundApp } from "../background/app.js";
 import { createBlockedPageStore } from "../background/blocked-page-store.js";
 import { createTabActions } from "../background/tab-actions.js";
 import { createRequestHandlers } from "../background/request-handlers.js";
+import { compileRuntime } from "../background/runtime-manager.js";
 import { createBackgroundState } from "../background/state.js";
 import { createRequestContextCache } from "../background/request-context-cache.js";
 
@@ -263,6 +264,54 @@ test("initializes once and reconciles browser-owned state on startup", async () 
   } finally {
     ctx.cleanup();
   }
+});
+
+test("container events keep command slots and global headers in sync without saving empty changes", async () => {
+  const { background, browserMock } = loadBackgroundModule();
+  const { onCreated, onRemoved, onUpdated } = browserMock.contextualIdentities;
+  const id = "firefox-container-4";
+  const first = { cookieStoreId: id, name: "Work", color: "red" };
+  const second = { ...first, cookieStoreId: "firefox-container-9", name: "Personal" };
+  background.bindBrowserEvents();
+  await background.initialize();
+  await background.configService.save(0, { globalHeaders: [{ name: "X-Test", value: "on" }] });
+  const plans = () => background.state.runtime.headerRuntime.planByContainerId;
+  await onCreated.listeners[0].listener({ contextualIdentity: first });
+  await onCreated.listeners[0].listener({ contextualIdentity: second });
+  const before = plans();
+  assert.ok(before[id]);
+  const commands = [];
+  browserMock.commands.update = async (command) => commands.push(command);
+  await onUpdated.listeners[0].listener({ contextualIdentity: { ...first, icon: "star" } });
+  assert.deepStrictEqual(commands, []);
+  await onUpdated.listeners[0].listener({ contextualIdentity: { ...first, name: "New name" } });
+  const slot = getOpenContainerSlotCommandName(1);
+  assert.match(commands.find((entry) => entry.name === slot).description, /New name/);
+  assert.strictEqual(plans(), before);
+  commands.length = 0;
+  await onRemoved.listeners[0].listener({ contextualIdentity: first });
+  assert.strictEqual(plans()[id], undefined);
+  assert.ok(plans()[second.cookieStoreId]);
+  assert.match(commands.find((entry) => entry.name === slot).description, /Personal/);
+  assert.strictEqual((await background.configService.getBundle()).meta.revision, 1);
+});
+
+test("a container created during a save gets the newly committed global headers", async () => {
+  const { background, browserMock } = loadBackgroundModule();
+  const id = "firefox-container-4";
+  background.bindBrowserEvents();
+  await background.initialize();
+  const { local } = browserMock.storage;
+  const set = local.set.bind(local);
+  local.set = async (values) => {
+    await browserMock.contextualIdentities.onCreated.listeners[0].listener({
+      contextualIdentity: { cookieStoreId: id, name: "Work", color: "blue" },
+    });
+    await set(values);
+  };
+  await background.configService.save(0, { globalHeaders: [{ name: "X-Test", value: "on" }] });
+  const plans = background.state.runtime.headerRuntime.planByContainerId;
+  assert.strictEqual(plans[id]?.headers[0].value, "on");
 });
 
 test("waits for background initialization before handling commands", async () => {
@@ -2331,21 +2380,18 @@ test("rejects reopening blocked urls in unauthorized containers", async () => {
 test("deduplicates only the same pending auto-reopen navigation", async () => {
   const state = {
     blockedPageEntries: new Map(),
-    runtime: Config.compileRuntime(
-      {
-        hostRules: [
-          {
-            id: "rule-1",
-            name: "Work only",
-            enabled: true,
-            mode: "blacklist",
-            patterns: ["example.com"],
-            exceptions: ["firefox-container-1"],
-          },
-        ],
-      },
-      [],
-    ),
+    runtime: compileRuntime(Config.normalizeConfig({
+      hostRules: [
+        {
+          id: "rule-1",
+          name: "Work only",
+          enabled: true,
+          mode: "blacklist",
+          patterns: ["example.com"],
+          exceptions: ["firefox-container-1"],
+        },
+      ],
+    })),
   };
   const browser = {
     runtime: {
@@ -2546,47 +2592,33 @@ test("reports shortcut activation conflicts explicitly", () => {
 });
 
 test("compiles runtime state for proxies, headers and PwnFox", () => {
-  const runtime = Config.compileRuntime(
-    {
-      proxies: [
-        {
-          id: "proxy-1",
-          title: "Burp",
-          type: "http",
-          host: "127.0.0.1",
-          port: 8080,
-          username: "user",
-          password: "secret",
-        },
-      ],
-      globalHeaders: [{ id: "g1", name: "X-Global", value: "1" }],
-      containerSettings: {
-        [FIREFOX_DEFAULT_CONTAINER]: {
-          headers: [{ id: "d1", name: "X-Default", value: "yes" }],
-        },
-        "firefox-container-1": {
-          proxyId: "proxy-1",
-          headers: [{ id: "c1", name: "X-Scoped", value: "2" }],
-          pwnFoxColorEnabled: true,
-        },
-      },
-    },
-    [
+  const runtime = compileRuntime(Config.normalizeConfig({
+    proxies: [
       {
-        cookieStoreId: "firefox-container-1",
-        name: "Work",
-        color: "toolbar",
-        icon: "briefcase",
+        id: "proxy-1",
+        title: "Burp",
+        type: "http",
+        host: "127.0.0.1",
+        port: 8080,
+        username: "user",
+        password: "secret",
       },
     ],
-  );
+    globalHeaders: [{ id: "g1", name: "X-Global", value: "1" }],
+    containerSettings: {
+      [FIREFOX_DEFAULT_CONTAINER]: {
+        headers: [{ id: "d1", name: "X-Default", value: "yes" }],
+      },
+      "firefox-container-1": {
+        proxyId: "proxy-1",
+        headers: [{ id: "c1", name: "X-Scoped", value: "2" }],
+        pwnFoxColorEnabled: true,
+      },
+    },
+  }), new Map([["firefox-container-1", { color: "toolbar" }]]));
 
   assert.strictEqual(runtime.proxyRuntime.hasAnyAssignments, true);
   assert.strictEqual(runtime.proxyRuntime.hasAnyAuthAssignments, true);
-  assert.deepStrictEqual(runtime.shortcutRuntime.containerIdBySlot, [
-    FIREFOX_DEFAULT_CONTAINER,
-    "firefox-container-1",
-  ]);
   assert.deepStrictEqual(runtime.proxyRuntime.proxiedContainerIds, [
     "firefox-container-1",
   ]);
@@ -2629,24 +2661,21 @@ test("compiles runtime state for proxies, headers and PwnFox", () => {
 });
 
 test("does not mark proxy auth active without credentials", () => {
-  const runtime = Config.compileRuntime(
-    {
-      proxies: [
-        {
-          id: "proxy-1",
-          type: "http",
-          host: "127.0.0.1",
-          port: 8080,
-        },
-      ],
-      containerSettings: {
-        "firefox-container-1": {
-          proxyId: "proxy-1",
-        },
+  const runtime = compileRuntime(Config.normalizeConfig({
+    proxies: [
+      {
+        id: "proxy-1",
+        type: "http",
+        host: "127.0.0.1",
+        port: 8080,
+      },
+    ],
+    containerSettings: {
+      "firefox-container-1": {
+        proxyId: "proxy-1",
       },
     },
-    [],
-  );
+  }));
 
   assert.strictEqual(runtime.proxyRuntime.hasAnyAuthAssignments, false);
   assert.strictEqual(
@@ -2698,24 +2727,21 @@ test("provides proxy auth for the default container", () => {
 });
 
 test("blocks containers assigned to incomplete proxies at runtime", () => {
-  const runtime = Config.compileRuntime(
-    {
-      proxies: [
-        {
-          id: "proxy-1",
-          type: "http",
-          host: "",
-          port: 8080,
-        },
-      ],
-      containerSettings: {
-        "firefox-container-1": {
-          proxyId: "proxy-1",
-        },
+  const runtime = compileRuntime(Config.normalizeConfig({
+    proxies: [
+      {
+        id: "proxy-1",
+        type: "http",
+        host: "",
+        port: 8080,
+      },
+    ],
+    containerSettings: {
+      "firefox-container-1": {
+        proxyId: "proxy-1",
       },
     },
-    [],
-  );
+  }));
 
   assert.strictEqual(runtime.proxyRuntime.hasAnyAssignments, false);
   assert.strictEqual(runtime.proxyRuntime.hasAnyInvalidAssignments, true);

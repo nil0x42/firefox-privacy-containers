@@ -1,134 +1,53 @@
 import * as Shortcut from "../domain/shortcuts.js";
 
-export function createShortcutManager(deps) {
-    const { state, browser, containerCache, tabActions } = deps;
+export function createShortcutManager({ browser, containerCache, tabActions }) {
+  const fixedActions = new Map([
+    [Shortcut.OPEN_CURRENT_CONTAINER_TAB_COMMAND, tabActions.openCurrentContainerTab],
+    [Shortcut.GO_ONE_TAB_LEFT_COMMAND, tabActions.goOneTabLeft],
+    [Shortcut.GO_ONE_TAB_RIGHT_COMMAND, tabActions.goOneTabRight],
+    [Shortcut.MOVE_TAB_LEFT_COMMAND, tabActions.moveTabLeft],
+    [Shortcut.MOVE_TAB_RIGHT_COMMAND, tabActions.moveTabRight],
+    [Shortcut.TOGGLE_TAB_PINNED_COMMAND, tabActions.toggleTabPinned],
+  ]);
 
-    function getShortcutContainerId(slot) {
-      return state.runtime.shortcutRuntime.containerIdBySlot[slot] || "";
+  async function refreshCommandDescriptions() {
+    const current = new Map(
+      (await browser.commands.getAll()).map(({ name, description }) => [name, description]),
+    );
+    const updates = [];
+    function describe(name, containerLabel) {
+      const description = Shortcut.getShortcutCommandDescription(name, containerLabel);
+      if (current.get(name) !== description) {
+        updates.push(browser.commands.update({ name, description }));
+      }
     }
 
-    function getSlotDescriptions(slot, containerId) {
-      const containerName = containerCache.getContainerName(containerId);
-      const containerLabel = containerId
-        ? containerName
+    for (const name of fixedActions.keys()) describe(name);
+
+    const ids = containerCache.getSlotIds();
+    for (let slot = 0; slot < Shortcut.SHORTCUT_SLOT_COUNT; slot++) {
+      const label = ids[slot]
+        ? containerCache.getContainerDescriptor(ids[slot]).name
         : "the container currently assigned to this shortcut";
-
-      return {
-        open: `Open a new tab in ${containerLabel}`,
-        reopen: `Reopen the current tab in ${containerLabel}`,
-      };
+      describe(Shortcut.getOpenContainerSlotCommandName(slot), label);
+      describe(Shortcut.getReopenContainerSlotCommandName(slot), label);
     }
-
-    async function refreshCommandDescriptions() {
-      const desiredDescriptions = new Map();
-      [
-        Shortcut.OPEN_CURRENT_CONTAINER_TAB_COMMAND,
-        Shortcut.GO_ONE_TAB_LEFT_COMMAND,
-        Shortcut.GO_ONE_TAB_RIGHT_COMMAND,
-        Shortcut.MOVE_TAB_LEFT_COMMAND,
-        Shortcut.MOVE_TAB_RIGHT_COMMAND,
-        Shortcut.TOGGLE_TAB_PINNED_COMMAND,
-      ].forEach((commandName) => {
-        const description = Shortcut.getFixedShortcutCommandDescription(commandName);
-        if (description) {
-          desiredDescriptions.set(commandName, description);
-        }
-      });
-
-      for (let slot = 0; slot < Shortcut.SHORTCUT_SLOT_COUNT; slot += 1) {
-        const containerId = getShortcutContainerId(slot);
-        const descriptions = getSlotDescriptions(slot, containerId);
-
-        desiredDescriptions.set(
-          Shortcut.getOpenContainerSlotCommandName(slot),
-          descriptions.open,
-        );
-        desiredDescriptions.set(
-          Shortcut.getReopenContainerSlotCommandName(slot),
-          descriptions.reopen,
-        );
-      }
-
-      const currentDescriptions = new Map(
-        (await browser.commands.getAll()).map((command) => [
-          command.name,
-          command.description || "",
-        ]),
-      );
-      const updates = [];
-      desiredDescriptions.forEach((description, name) => {
-        if (currentDescriptions.get(name) !== description) {
-          updates.push({ name, description });
-        }
-      });
-
-      await Promise.allSettled(
-        updates.map((update) => browser.commands.update(update)),
-      );
-    }
-
-    async function openContainerSlot(slot) {
-      const containerId = getShortcutContainerId(slot);
-      if (!containerId) {
-        throw new Error("This shortcut is not assigned to any container yet");
-      }
-
-      await tabActions.openTabInContainer(containerId);
-    }
-
-    async function reopenContainerSlot(slot) {
-      const containerId = getShortcutContainerId(slot);
-      if (!containerId) {
-        throw new Error("This shortcut is not assigned to any container yet");
-      }
-
-      return tabActions.reopenCurrentTabInContainer(containerId);
-    }
-
-    async function handleCommand(commandName) {
-      if (commandName === Shortcut.OPEN_CURRENT_CONTAINER_TAB_COMMAND) {
-        await tabActions.openCurrentContainerTab();
-        return;
-      }
-
-      if (commandName === Shortcut.GO_ONE_TAB_LEFT_COMMAND) {
-        await tabActions.goOneTabLeft();
-        return;
-      }
-
-      if (commandName === Shortcut.GO_ONE_TAB_RIGHT_COMMAND) {
-        await tabActions.goOneTabRight();
-        return;
-      }
-
-      if (commandName === Shortcut.MOVE_TAB_LEFT_COMMAND) {
-        await tabActions.moveTabLeft();
-        return;
-      }
-
-      if (commandName === Shortcut.MOVE_TAB_RIGHT_COMMAND) {
-        await tabActions.moveTabRight();
-        return;
-      }
-
-      if (commandName === Shortcut.TOGGLE_TAB_PINNED_COMMAND) {
-        await tabActions.toggleTabPinned();
-        return;
-      }
-
-      if (Shortcut.isOpenContainerSlotCommand(commandName)) {
-        await openContainerSlot(Shortcut.getSlotNumberFromCommandName(commandName));
-        return;
-      }
-
-      if (Shortcut.isReopenContainerSlotCommand(commandName)) {
-        await reopenContainerSlot(Shortcut.getSlotNumberFromCommandName(commandName));
-      }
-    }
-
-    return {
-      getShortcutContainerId,
-      handleCommand,
-      refreshCommandDescriptions,
-    };
+    await Promise.allSettled(updates);
   }
+
+  async function handleCommand(commandName) {
+    const action = fixedActions.get(commandName);
+    if (action) return action();
+
+    const slot = Shortcut.getSlotNumberFromCommandName(commandName);
+    if (!slot) return;
+    const id = containerCache.getSlotIds()[slot];
+    if (!id) throw new Error("This shortcut is not assigned to any container yet");
+
+    return Shortcut.isOpenContainerSlotCommand(commandName)
+      ? tabActions.openTabInContainer(id)
+      : tabActions.reopenCurrentTabInContainer(id);
+  }
+
+  return { handleCommand, refreshCommandDescriptions };
+}

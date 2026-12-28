@@ -42,12 +42,7 @@ export function createBackgroundApp({ browser = globalThis.browser } = {}) {
     waitForRoutingReady: () =>
       lifecycle.initialize().then(() => state.routingReady),
   });
-  const shortcuts = createShortcutManager({
-    browser,
-    containerCache,
-    state,
-    tabActions,
-  });
+  const shortcuts = createShortcutManager({ browser, containerCache, tabActions });
   const lifecycle = createLifecycleController({
     badges,
     browser,

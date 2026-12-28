@@ -1,18 +1,12 @@
 import { performance } from "node:perf_hooks";
-import { compileRuntime, normalizeConfig } from "../domain/config.js";
+import { compileRuntime } from "../background/runtime-manager.js";
+import { normalizeConfig } from "../domain/config.js";
 import { FIREFOX_DEFAULT_CONTAINER } from "../domain/containers.js";
 import { createRequestContextCache } from "../background/request-context-cache.js";
 import { createRequestHandlers } from "../background/request-handlers.js";
 import { createBackgroundState } from "../background/state.js";
 
 const iterations = 200000;
-const containers = [
-  {
-    cookieStoreId: "firefox-container-1",
-    name: "Proxied",
-    color: "blue",
-  },
-];
 const config = normalizeConfig({
   proxies: [
     {
@@ -47,7 +41,7 @@ const config = normalizeConfig({
 });
 const state = createBackgroundState();
 state.config = config;
-state.runtime = compileRuntime(config, containers);
+state.runtime = compileRuntime(config);
 state.routingReady = true;
 const requestContextCache = createRequestContextCache({ state });
 const handlers = createRequestHandlers({

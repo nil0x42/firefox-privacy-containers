@@ -29,7 +29,11 @@ export function getReopenContainerSlotCommandName(slot) {
   return `${REOPEN_CONTAINER_SLOT_COMMAND_PREFIX}${slot}`;
 }
 
-export function getFixedShortcutCommandDescription(commandName) {
+export function getShortcutCommandDescription(commandName, containerLabel) {
+  if (isOpenContainerSlotCommand(commandName)) return `Open a new tab in ${containerLabel}`;
+  if (commandName.startsWith(REOPEN_CONTAINER_SLOT_COMMAND_PREFIX)) {
+    return `Reopen the current tab in ${containerLabel}`;
+  }
   return FIXED_COMMAND_DESCRIPTIONS[commandName] || "";
 }
 
@@ -43,10 +47,6 @@ export function getSlotNumberFromCommandName(commandName) {
 
 export function isOpenContainerSlotCommand(commandName) {
   return commandName.startsWith(OPEN_CONTAINER_SLOT_COMMAND_PREFIX);
-}
-
-export function isReopenContainerSlotCommand(commandName) {
-  return commandName.startsWith(REOPEN_CONTAINER_SLOT_COMMAND_PREFIX);
 }
 
 export function normalizeShortcutKey(eventData) {

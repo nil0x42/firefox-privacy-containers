@@ -13,7 +13,7 @@ import { createTabIndex } from "../background/tab-index.js";
 import { createTabActions } from "../background/tab-actions.js";
 import { createBackgroundState } from "../background/state.js";
 import { createRequestContextCache } from "../background/request-context-cache.js";
-import { createRuntimeManager } from "../background/runtime-manager.js";
+import { compileRuntime } from "../background/runtime-manager.js";
 import { createConfigService } from "../background/config-service.js";
 import {
   OPTIONS_UI_KEY,
@@ -1547,37 +1547,34 @@ test("decides blacklist and whitelist host rules with container exceptions", () 
 });
 
 test("applies first matching host rule and ignores disabled cards at runtime", () => {
-  const runtime = Config.compileRuntime(
-    {
-      hostRules: [
-        {
-          id: "rule-1",
-          name: "First",
-          enabled: true,
-          mode: "blacklist",
-          patterns: ["example.com"],
-          exceptions: [],
-        },
-        {
-          id: "rule-2",
-          name: "Disabled override",
-          enabled: false,
-          mode: "whitelist",
-          patterns: ["example.com"],
-          exceptions: ["firefox-container-1"],
-        },
-        {
-          id: "rule-3",
-          name: "Last wins",
-          enabled: true,
-          mode: "blacklist",
-          patterns: ["example.com"],
-          exceptions: ["firefox-container-1"],
-        },
-      ],
-    },
-    [],
-  );
+  const runtime = compileRuntime(Config.normalizeConfig({
+    hostRules: [
+      {
+        id: "rule-1",
+        name: "First",
+        enabled: true,
+        mode: "blacklist",
+        patterns: ["example.com"],
+        exceptions: [],
+      },
+      {
+        id: "rule-2",
+        name: "Disabled override",
+        enabled: false,
+        mode: "whitelist",
+        patterns: ["example.com"],
+        exceptions: ["firefox-container-1"],
+      },
+      {
+        id: "rule-3",
+        name: "Last wins",
+        enabled: true,
+        mode: "blacklist",
+        patterns: ["example.com"],
+        exceptions: ["firefox-container-1"],
+      },
+    ],
+  }));
   const allowed = HostRules.getHostRuleDecision(
     runtime.hostRuleRuntime,
     "example.com",
@@ -1606,37 +1603,34 @@ test("applies first matching host rule and ignores disabled cards at runtime", (
 });
 
 test("prefers the first host-rule match across exact and wildcard indexes", () => {
-  const runtime = Config.compileRuntime(
-    {
-      hostRules: [
-        {
-          id: "rule-1",
-          name: "Early exact",
-          enabled: true,
-          mode: "blacklist",
-          patterns: ["app.example.com"],
-          exceptions: [],
-        },
-        {
-          id: "rule-2",
-          name: "Later wildcard",
-          enabled: true,
-          mode: "whitelist",
-          patterns: ["*.example.com"],
-          exceptions: ["firefox-container-1"],
-        },
-        {
-          id: "rule-3",
-          name: "Latest exact",
-          enabled: true,
-          mode: "blacklist",
-          patterns: ["app.example.com"],
-          exceptions: ["firefox-container-1"],
-        },
-      ],
-    },
-    [],
-  );
+  const runtime = compileRuntime(Config.normalizeConfig({
+    hostRules: [
+      {
+        id: "rule-1",
+        name: "Early exact",
+        enabled: true,
+        mode: "blacklist",
+        patterns: ["app.example.com"],
+        exceptions: [],
+      },
+      {
+        id: "rule-2",
+        name: "Later wildcard",
+        enabled: true,
+        mode: "whitelist",
+        patterns: ["*.example.com"],
+        exceptions: ["firefox-container-1"],
+      },
+      {
+        id: "rule-3",
+        name: "Latest exact",
+        enabled: true,
+        mode: "blacklist",
+        patterns: ["app.example.com"],
+        exceptions: ["firefox-container-1"],
+      },
+    ],
+  }));
 
   const decision = HostRules.getHostRuleDecisionForNormalizedHost(
     runtime.hostRuleRuntime,
@@ -1650,29 +1644,26 @@ test("prefers the first host-rule match across exact and wildcard indexes", () =
 });
 
 test("prefers an earlier wildcard over a later exact host rule", () => {
-  const runtime = Config.compileRuntime(
-    {
-      hostRules: [
-        {
-          id: "rule-1",
-          name: "Early wildcard",
-          enabled: true,
-          mode: "whitelist",
-          patterns: ["*.example.com"],
-          exceptions: ["firefox-container-1"],
-        },
-        {
-          id: "rule-2",
-          name: "Later exact",
-          enabled: true,
-          mode: "blacklist",
-          patterns: ["app.example.com"],
-          exceptions: [],
-        },
-      ],
-    },
-    [],
-  );
+  const runtime = compileRuntime(Config.normalizeConfig({
+    hostRules: [
+      {
+        id: "rule-1",
+        name: "Early wildcard",
+        enabled: true,
+        mode: "whitelist",
+        patterns: ["*.example.com"],
+        exceptions: ["firefox-container-1"],
+      },
+      {
+        id: "rule-2",
+        name: "Later exact",
+        enabled: true,
+        mode: "blacklist",
+        patterns: ["app.example.com"],
+        exceptions: [],
+      },
+    ],
+  }));
 
   const decision = HostRules.getHostRuleDecisionForNormalizedHost(
     runtime.hostRuleRuntime,
@@ -1685,37 +1676,34 @@ test("prefers an earlier wildcard over a later exact host rule", () => {
 });
 
 test("prefers an earlier fallback wildcard over later indexed matches", () => {
-  const runtime = Config.compileRuntime(
-    {
-      hostRules: [
-        {
-          id: "rule-1",
-          name: "Early fallback",
-          enabled: true,
-          mode: "whitelist",
-          patterns: ["dev-*"],
-          exceptions: ["firefox-container-1"],
-        },
-        {
-          id: "rule-2",
-          name: "Later suffix wildcard",
-          enabled: true,
-          mode: "blacklist",
-          patterns: ["*.example.com"],
-          exceptions: [],
-        },
-        {
-          id: "rule-3",
-          name: "Later exact",
-          enabled: true,
-          mode: "blacklist",
-          patterns: ["dev-api.example.com"],
-          exceptions: [],
-        },
-      ],
-    },
-    [],
-  );
+  const runtime = compileRuntime(Config.normalizeConfig({
+    hostRules: [
+      {
+        id: "rule-1",
+        name: "Early fallback",
+        enabled: true,
+        mode: "whitelist",
+        patterns: ["dev-*"],
+        exceptions: ["firefox-container-1"],
+      },
+      {
+        id: "rule-2",
+        name: "Later suffix wildcard",
+        enabled: true,
+        mode: "blacklist",
+        patterns: ["*.example.com"],
+        exceptions: [],
+      },
+      {
+        id: "rule-3",
+        name: "Later exact",
+        enabled: true,
+        mode: "blacklist",
+        patterns: ["dev-api.example.com"],
+        exceptions: [],
+      },
+    ],
+  }));
 
   const decision = HostRules.getHostRuleDecisionForNormalizedHost(
     runtime.hostRuleRuntime,
@@ -2337,71 +2325,19 @@ test("a request ID alone never reuses a context across a redirect, method or con
   assert.notStrictEqual(getRequestContext({}), getRequestContext({}));
 });
 
-test("rebuilds selected runtime slices in the extracted runtime manager module", () => {
-  const state = {
-    config: Config.normalizeConfig({
-      proxies: [
-        {
-          id: "proxy-1",
-          type: "http",
-          host: "127.0.0.1",
-          port: 8080,
-        },
-      ],
-      globalHeaders: [{ id: "g1", name: "X-Test", value: "1" }],
-      hostRules: [
-        {
-          id: "rule-1",
-          enabled: true,
-          mode: "blacklist",
-          patterns: ["example.com"],
-          exceptions: [],
-        },
-      ],
-    }),
-    containers: [
-      {
-        cookieStoreId: "firefox-container-1",
-        name: "Work",
-        color: "blue",
-        iconUrl: "work.svg",
-      },
-    ],
-    runtime: Config.compileRuntime(Config.createDefaultConfig(), []),
-  };
-  const runtimeManager = createRuntimeManager({
-    state,
+test("containers without scoped headers share the global header plan", () => {
+  const config = Config.normalizeConfig({
+    globalHeaders: [{ id: "g1", name: "X-Test", value: "1" }],
   });
-
-  runtimeManager.refreshRuntimeParts(["proxy", "hostRules"]);
-
-  assert.strictEqual(state.runtime.proxyRuntime.hasAnyAssignments, false);
-  assert.deepStrictEqual(state.runtime.headerRuntime.planByContainerId, {});
-  assert.strictEqual(state.runtime.hostRuleRuntime.hasAnyEnabledRules, true);
-
-  runtimeManager.refreshRuntimeParts(["headers", "shortcuts"]);
-  const { planByContainerId } = state.runtime.headerRuntime;
+  const containers = new Map([["firefox-container-1", { color: "blue" }]]);
+  const { planByContainerId } = compileRuntime(config, containers).headerRuntime;
   assert.ok(planByContainerId[FIREFOX_DEFAULT_CONTAINER]);
   assert.strictEqual(planByContainerId[FIREFOX_DEFAULT_CONTAINER], planByContainerId["firefox-container-1"]);
-  assert.deepStrictEqual(state.runtime.shortcutRuntime.containerIdBySlot, [
-    FIREFOX_DEFAULT_CONTAINER,
-    "firefox-container-1",
-  ]);
 });
 
 test("refreshes fixed shortcut command descriptions including tab commands", async () => {
   const updates = [];
   const shortcutManager = createShortcutManager({
-    state: {
-      runtime: {
-        shortcutRuntime: {
-          containerIdBySlot: Array.from(
-            { length: Shortcut.SHORTCUT_SLOT_COUNT },
-            () => "",
-          ),
-        },
-      },
-    },
     browser: {
       commands: {
         async getAll() {
@@ -2412,11 +2348,7 @@ test("refreshes fixed shortcut command descriptions including tab commands", asy
         },
       },
     },
-    containerCache: {
-      getContainerName(containerId) {
-        return containerId || "";
-      },
-    },
+    containerCache: { getSlotIds: () => [] },
     tabActions: {},
   });
 
@@ -2469,22 +2401,8 @@ test("refreshes fixed shortcut command descriptions including tab commands", asy
 test("dispatches each fixed tab command to the matching tab action", async () => {
   const calls = [];
   const shortcutManager = createShortcutManager({
-    state: {
-      runtime: {
-        shortcutRuntime: {
-          containerIdBySlot: Array.from(
-            { length: Shortcut.SHORTCUT_SLOT_COUNT },
-            () => "",
-          ),
-        },
-      },
-    },
     browser: {},
-    containerCache: {
-      getContainerName() {
-        return "";
-      },
-    },
+    containerCache: {},
     tabActions: {
       async openCurrentContainerTab() {
         calls.push("openCurrentContainerTab");

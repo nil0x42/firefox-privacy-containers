@@ -14,7 +14,7 @@ import {
 import {
   OPEN_CURRENT_CONTAINER_TAB_COMMAND,
   captureShortcutFromEventData,
-  getFixedShortcutCommandDescription,
+  getShortcutCommandDescription,
 } from "../domain/shortcuts.js";
 import {
   canReopenTabUrl,
@@ -81,7 +81,7 @@ test("cookie details preserve the exact storage identity", () => {
 
 test("shortcut semantics are independent from UI code", () => {
   assert.equal(
-    getFixedShortcutCommandDescription(OPEN_CURRENT_CONTAINER_TAB_COMMAND),
+    getShortcutCommandDescription(OPEN_CURRENT_CONTAINER_TAB_COMMAND),
     "Open a new tab in the current container",
   );
   assert.equal(

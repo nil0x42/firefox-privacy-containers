@@ -1,4 +1,5 @@
-import { compileRuntime, createDefaultConfig } from "../domain/config.js";
+import { createDefaultConfig } from "../domain/config.js";
+import { compileRuntime } from "./runtime-manager.js";
 
 export function createBackgroundState() {
   const config = createDefaultConfig();
@@ -7,12 +8,11 @@ export function createBackgroundState() {
     config,
     tabCookieStoreIdByTabId: new Map(),
     tabIdsByCookieStoreId: new Map(),
-    containers: [],
-    containerMetaById: new Map(),
+    containersById: new Map(),
     blockedPageEntries: new Map(),
     requestContextCachePrimary: { requestId: "", context: null },
     requestContextCacheSecondary: { requestId: "", context: null },
     routingReady: false,
-    runtime: compileRuntime(config, []),
+    runtime: compileRuntime(config),
   };
 }

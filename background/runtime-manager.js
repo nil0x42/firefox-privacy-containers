@@ -1,4 +1,3 @@
-import { compileShortcutRuntime } from "../domain/containers.js";
 import { compileHeaderRuntime } from "../domain/headers.js";
 import { compileHostRuleRuntime } from "../domain/host-rules.js";
 import { compileProxyRuntime } from "../domain/proxies.js";
@@ -22,49 +21,43 @@ function changedParts(previous, next) {
     if (proxy && headers) break;
   }
 
-  const parts = [];
-  if (proxy) parts.push("proxy");
-  if (headers) parts.push("headers");
-  if (differs(previous.hostRules, next.hostRules)) parts.push("hostRules");
-  return parts;
+  return { proxy, headers, hostRules: differs(previous.hostRules, next.hostRules) };
+}
+
+export function compileRuntime(
+  config,
+  containersById = new Map(),
+  parts = { proxy: true, headers: true, hostRules: true },
+) {
+  const runtime = {};
+  if (parts.proxy) runtime.proxyRuntime = compileProxyRuntime(config);
+  if (parts.headers) runtime.headerRuntime = compileHeaderRuntime(config, containersById);
+  if (parts.hostRules) runtime.hostRuleRuntime = compileHostRuleRuntime(config);
+  return runtime;
 }
 
 export function createRuntimeManager({ state, badges }) {
-  function compileRuntimeParts(config, parts) {
-    const runtime = {};
-
-    if (parts.includes("proxy")) {
-      runtime.proxyRuntime = compileProxyRuntime(config);
-    }
-    if (parts.includes("headers")) {
-      runtime.headerRuntime = compileHeaderRuntime(config, state.containers);
-    }
-    if (parts.includes("hostRules")) {
-      runtime.hostRuleRuntime = compileHostRuleRuntime(config);
-    }
-    if (parts.includes("shortcuts")) {
-      runtime.shortcutRuntime = compileShortcutRuntime(state.containers);
-    }
-    return runtime;
-  }
-
-  function refreshRuntimeParts(parts) {
-    state.runtime = { ...state.runtime, ...compileRuntimeParts(state.config, parts) };
+  function refreshHeaders() {
+    state.runtime.headerRuntime = compileHeaderRuntime(state.config, state.containersById);
   }
 
   function rebuildRuntime() {
-    refreshRuntimeParts(["proxy", "headers", "hostRules", "shortcuts"]);
+    state.runtime = compileRuntime(state.config, state.containersById);
     state.routingReady = true;
   }
 
   function prepareConfigChange(bundle) {
     const parts = changedParts(state.config, bundle.config);
     const previous = state.runtime;
-    const updates = compileRuntimeParts(bundle.config, parts);
+    const containers = state.containersById;
+    const updates = compileRuntime(bundle.config, containers, parts);
 
     // Compile before storage is written, then switch config and routing together.
     return {
       commit() {
+        if (parts.headers && containers !== state.containersById) {
+          updates.headerRuntime = compileHeaderRuntime(bundle.config, state.containersById);
+        }
         state.config = bundle.config;
         state.runtime = { ...state.runtime, ...updates };
       },
@@ -76,5 +69,5 @@ export function createRuntimeManager({ state, badges }) {
     };
   }
 
-  return { prepareConfigChange, rebuildRuntime, refreshRuntimeParts };
+  return { prepareConfigChange, rebuildRuntime, refreshHeaders };
 }

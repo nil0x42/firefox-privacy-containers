@@ -54,10 +54,6 @@ export function getContainerSlot(containers, slot) {
   return getContainerSlots(containers).find((entry) => entry.slot === slotNumber) || null;
 }
 
-export function getContainerIdForSlot(containers, slot) {
-  return getContainerSlot(containers, slot)?.cookieStoreId || "";
-}
-
 export function getDuplicateLiveContainerGroups(containers) {
   const groupsByName = new Map();
   for (const slotEntry of getContainerSlots(containers)) {
@@ -87,12 +83,4 @@ export function getDuplicateLiveContainerGroups(containers) {
       count: group.length,
       containers: group,
     }));
-}
-
-export function compileShortcutRuntime(containers) {
-  return {
-    containerIdBySlot: getContainerSlots(containers).map(
-      (slotEntry) => slotEntry.cookieStoreId,
-    ),
-  };
 }
