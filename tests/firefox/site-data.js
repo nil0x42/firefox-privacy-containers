@@ -181,7 +181,7 @@ export async function testSiteData({ test, page, equal, admin, user, createTab, 
     await saved("Entry created");
     set(get("#site-search"), "ui-preference");
     get(".site-name").click();
-    equal(get(".entry-value").textContent.includes("cards"), false, "masked by default");
+    await waitFor(() => get(".entry-value")?.textContent === "cards", "value visible on opening details");
     get("#site-editor .primary").click();
     await waitFor(() => field("Value"), "edit key");
     equal(field("Value").value, "cards", "current value");

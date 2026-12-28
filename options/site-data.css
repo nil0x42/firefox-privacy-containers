@@ -333,10 +333,6 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .entry-body > button {
-    justify-self: start;
-  }
-
   fieldset {
     border: 0;
     padding: 0;

@@ -163,7 +163,6 @@ function detailsFor(entry, choice) {
 export function createSiteEditor(dialog, { onSave, onDelete, onClose }) {
   const narrow = window.matchMedia?.("(max-width: 1080px)");
   let dirty = false;
-  let revision = 0;
 
   function position() {
     if (dialog.open) dialog.close();
@@ -174,7 +173,6 @@ export function createSiteEditor(dialog, { onSave, onDelete, onClose }) {
   function close(force = false) {
     if (!dialog.open) return true;
     if (!force && dirty && !window.confirm("Discard unsaved changes to this entry?")) return false;
-    revision++;
     dirty = false;
     dialog.close();
     dialog.replaceChildren();
@@ -204,28 +202,11 @@ export function createSiteEditor(dialog, { onSave, onDelete, onClose }) {
     error.setAttribute("role", "alert");
     error.hidden = true;
     dialog.replaceChildren(header, body, error);
-    let inspectedValue;
 
     function showError(text) {
       error.hidden = false;
       error.textContent = text;
       error.scrollIntoView?.({ block: "nearest" });
-    }
-
-    async function loadValue(callback) {
-      const token = ++revision;
-      try {
-        const value = await readValue(browser, entry);
-        if (token !== revision) return;
-        if (inspectedValue !== undefined && inspectedValue !== value) {
-          showError("This value changed. Refresh before editing.");
-          return;
-        }
-        inspectedValue = value;
-        callback(value);
-      } catch {
-        if (token === revision) showError("This entry is unavailable. Refresh to check the page.");
-      }
     }
 
     function edit(previous) {
@@ -268,35 +249,30 @@ export function createSiteEditor(dialog, { onSave, onDelete, onClose }) {
       if (entry) value.focus();
     }
 
-    if (entry) {
+    async function inspect() {
       body.append(detailsFor(entry, choices.get(entry.storeId)));
       const actions = element("div", "entry-actions");
+      let selected = entry;
       if (entry.type !== "cache") {
-        const value = element("pre", "entry-value", "••••••••");
-        const reveal = actionButton("Show value", () => {
-          if (reveal.getAttribute("aria-pressed") === "true") {
-            value.textContent = "••••••••";
-            reveal.textContent = "Show value";
-            reveal.setAttribute("aria-pressed", "false");
-          } else {
-            loadValue((text) => {
-              value.textContent = text || "(empty string)";
-              reveal.textContent = "Hide value";
-              reveal.setAttribute("aria-pressed", "true");
-            });
-          }
-        }, "subtle-button");
-        reveal.setAttribute("aria-pressed", "false");
-        body.append(reveal, value);
-        actions.append(actionButton("Edit", () => loadValue(edit), "primary"));
+        const value = element("pre", "entry-value", "Loading…");
+        body.append(value);
+        try {
+          const text = entry.cookie?.value ?? await readValue(browser, entry);
+          value.textContent = text || "(empty string)";
+          if (!entry.cookie) selected = { ...entry, previous: text };
+          actions.append(actionButton("Edit", () => edit(text), "primary"));
+        } catch {
+          value.remove();
+          showError("This entry is unavailable. Refresh to check the page.");
+          return;
+        }
       }
-      actions.append(actionButton("Delete", () => onDelete([
-        inspectedValue === undefined || entry.cookie ? entry : { ...entry, previous: inspectedValue },
-      ]), "danger"));
+      actions.append(actionButton("Delete", () => onDelete([selected]), "danger"));
       body.append(actions);
-    } else {
-      edit();
     }
+
+    if (entry) inspect();
+    else edit();
     narrow?.addEventListener("change", position);
     position();
     return true;

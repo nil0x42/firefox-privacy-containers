@@ -279,22 +279,18 @@ test("expanding popup filters reads only requested stores and hosts, then narrow
   assert.ok(calls.some((item) => item.tabId === 10));
 });
 
-test("individual editing masks values, preserves cookie identity and prevents stale saves", async (t) => {
+test("cookie details show the value immediately and edits preserve identity and reject stale saves", async (t) => {
   const { manager, q, window, jar, click, input, field, media, locks } = mount(t);
   jar.push(cookie({ domain: ".example.test", hostOnly: false, value: "private", path: "/app" }));
   await manager.refresh();
   click(".site-name");
-  assert.doesNotMatch(q("#site-editor").textContent, /private/);
-  click("#site-editor .subtle-button");
-  await settle();
   assert.equal(q(".entry-value").textContent, "private");
-  click("#site-editor .subtle-button");
-  assert.doesNotMatch(q("#site-editor").textContent, /private/);
+  assert.deepEqual([...q(".entry-actions").children].map((button) => button.textContent), ["Edit", "Delete"]);
   media.matches = true;
   media.listener();
   assert.ok(q("#site-editor").modal);
   click("#site-editor .primary");
-  await settle();
+  assert.equal(field("Value").value, "private");
   assert.equal(field("Name"), null);
   assert.equal(field("Domain"), null);
   assert.equal(field("Path"), null);
@@ -323,6 +319,23 @@ test("individual editing masks values, preserves cookie identity and prevents st
   assert.equal(jar[0].value, "changed");
   q("#site-editor").dispatchEvent(new window.Event("cancel"));
   assert.equal(q("#site-editor").open, false);
+});
+
+test("storage details and edits use the same value and never overwrite a later change", async (t) => {
+  const { manager, q, window, click, field, input } = mount(t);
+  window.sessionStorage.setItem("view", "cards");
+  await manager.refresh();
+  click(".site-name");
+  await settle();
+  assert.equal(q(".entry-value").textContent, "cards");
+  window.sessionStorage.setItem("view", "list");
+  click("#site-editor .primary");
+  assert.equal(field("Value").value, "cards");
+  input(field("Value"), "tiles");
+  click("#site-editor [type=submit]");
+  await settle();
+  assert.match(q("#site-editor .inline-error").textContent, /changed/);
+  assert.equal(window.sessionStorage.getItem("view"), "list");
 });
 
 test("unavailable pages follow the active scope and data types", async (t) => {
@@ -368,8 +381,9 @@ test("new entries require an explicit destination and keep storage values intact
   await settle();
   assert.equal(window.localStorage.getItem("color"), "blue");
   click(".site-name");
-  click("#site-editor .primary");
   await settle();
+  assert.equal(q(".entry-value").textContent, "blue");
+  click("#site-editor .primary");
   input(field("Value"), "red");
   click("#site-editor [type=submit]");
   await settle();
@@ -410,6 +424,7 @@ test("selected deletion waits for confirmation, skips changes and reports partia
   assert.equal(q("#site-all").checked, false);
   assert.deepEqual(removals, []);
   click(".site-name");
+  await settle();
   click("#site-editor .danger");
   await settle();
   assert.match(q("#decision-title").textContent, /this entry/);
