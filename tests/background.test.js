@@ -5,6 +5,7 @@ import { createBackgroundApp } from "../background/app.js";
 import { createBlockedPageStore } from "../background/blocked-page-store.js";
 import { createTabActions } from "../background/tab-actions.js";
 import { createRequestHandlers } from "../background/request-handlers.js";
+import { createBackgroundState } from "../background/state.js";
 import { createRequestContextCache } from "../background/request-context-cache.js";
 
 function createEventTarget() {
@@ -389,26 +390,7 @@ test("holds startup requests until the routing runtime is ready", async () => {
 });
 
 test("fails closed when routing initialization cannot complete", async () => {
-  const state = {
-    config: Shared.createDefaultConfig(),
-    routingReady: false,
-    runtime: Shared.compileRuntime(Shared.createDefaultConfig(), []),
-    tabCookieStoreIdByTabId: new Map(),
-    requestContextCachePrimary: {
-      requestId: "",
-      cookieStoreId: "",
-      method: "",
-      url: "",
-      context: null,
-    },
-    requestContextCacheSecondary: {
-      requestId: "",
-      cookieStoreId: "",
-      method: "",
-      url: "",
-      context: null,
-    },
-  };
+  const state = createBackgroundState(Shared);
   const requestContextCache = createRequestContextCache({ state, Shared });
   const handlers = createRequestHandlers({
     Shared,

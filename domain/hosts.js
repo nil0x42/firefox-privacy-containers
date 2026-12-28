@@ -7,35 +7,28 @@ export function formatHostname(host) {
   return host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
 }
 
+// HTTP and WebSocket URL parsing has already handled case, IDNs and IPs.
+export function urlHostname(url) {
+  const host = url.hostname;
+  return host.startsWith("[") ? host.slice(1, -1) : host.replace(/\.+$/, "");
+}
+
 export function normalizeHostRule(value) {
   let text = normalizeText(value).toLowerCase();
-  if (!text) {
-    return "";
-  }
+  if (!text) return "";
 
-  try {
-    const parsed = text.includes("://")
-      ? new URL(text)
-      : new URL(`http://${text}`);
-    text = parsed.hostname || text;
+  const parsed = URL.parse(text.includes("://") ? text : `http://${text}`);
+  if (parsed?.hostname) return urlHostname(parsed);
 
-    if (text.startsWith("[") && text.endsWith("]")) {
-      text = text.slice(1, -1);
-    }
-  } catch (_) {
-    text = text.split(/[/?#]/, 1)[0];
-
-    if (text.includes("@")) {
-      text = text.split("@").pop();
-    }
-
+  // Also accept bare hosts such as an unbracketed IPv6 address.
+  if (!parsed) {
+    text = text.split(/[/?#]/, 1)[0].split("@").pop();
     if (text.startsWith("[") && text.includes("]")) {
       text = text.slice(1, text.indexOf("]"));
     } else if ((text.match(/:/g) || []).length === 1) {
       text = text.split(":")[0];
     }
   }
-
   return text.replace(/\.+$/, "");
 }
 
@@ -45,24 +38,10 @@ export function uniqueSortedHosts(values, fallback = []) {
 }
 
 export function parseRequestTarget(url) {
-  try {
-    const parsed = new URL(url);
-    if (!REQUEST_PROTOCOLS.has(parsed.protocol)) {
-      return null;
-    }
-
-    const host = normalizeHostRule(parsed.hostname);
-    if (!host) {
-      return null;
-    }
-
-    return {
-      protocol: parsed.protocol,
-      host,
-    };
-  } catch (_) {
-    return null;
-  }
+  const parsed = URL.parse(url);
+  if (!parsed || !REQUEST_PROTOCOLS.has(parsed.protocol)) return null;
+  const host = urlHostname(parsed);
+  return host ? { protocol: parsed.protocol, host } : null;
 }
 
 export function parseRequestHost(url) {
@@ -76,15 +55,13 @@ export function getEffectiveCookieStoreId(cookieStoreId) {
 
 export function buildRequestContext(requestDetails) {
   return {
-    cookieStoreId: getEffectiveCookieStoreId(
-      requestDetails && requestDetails.cookieStoreId,
-    ),
-    method: normalizeText(requestDetails && requestDetails.method).toUpperCase(),
+    cookieStoreId: getEffectiveCookieStoreId(requestDetails?.cookieStoreId),
+    method: normalizeText(requestDetails?.method).toUpperCase(),
     normalizedHost: "",
     target: null,
     targetParsed: false,
     isLoopback: false,
-    url: normalizeText(requestDetails && requestDetails.url),
+    url: normalizeText(requestDetails?.url),
   };
 }
 

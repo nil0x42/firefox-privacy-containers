@@ -6,6 +6,7 @@ import * as OptionsApp from "../options/app.js";
 import { createShortcutManager } from "../background/shortcuts.js";
 import { createTabIndex } from "../background/tab-index.js";
 import { createTabActions } from "../background/tab-actions.js";
+import { createBackgroundState } from "../background/state.js";
 import { createRequestContextCache } from "../background/request-context-cache.js";
 import { createRuntimeManager } from "../background/runtime-manager.js";
 import { createConfigService } from "../background/config-service.js";
@@ -2297,22 +2298,7 @@ testCases([
 });
 
 test("reuses and promotes entries in the extracted request context cache module", () => {
-  const state = {
-    requestContextCachePrimary: {
-      requestId: "",
-      cookieStoreId: "",
-      method: "",
-      url: "",
-      context: null,
-    },
-    requestContextCacheSecondary: {
-      requestId: "",
-      cookieStoreId: "",
-      method: "",
-      url: "",
-      context: null,
-    },
-  };
+  const state = createBackgroundState(Shared);
   const requestContextCache = createRequestContextCache({ state });
   const first = requestContextCache.getRequestContext({
     url: "https://example.com/a",
@@ -2336,6 +2322,23 @@ test("reuses and promotes entries in the extracted request context cache module"
   assert.strictEqual(promoted, first);
   assert.strictEqual(state.requestContextCachePrimary.context, first);
   assert.strictEqual(state.requestContextCacheSecondary.context, second);
+});
+
+test("a request ID alone never reuses a context across a redirect, method or container change", () => {
+  const state = createBackgroundState(Shared);
+  const { getRequestContext } = createRequestContextCache({ state });
+  const base = { requestId: "r", url: "https://example.test/a", method: "get" };
+  const first = getRequestContext(base);
+  Shared.ensureRequestTarget(first);
+  assert.strictEqual(getRequestContext({ ...base, method: "GET" }), first);
+  for (const change of [{ url: "https://other.test/" }, { method: "OPTIONS" }, { cookieStoreId: "firefox-container-1" }]) {
+    const request = { ...base, ...change };
+    const next = getRequestContext(request);
+    assert.notStrictEqual(next, first);
+    assert.deepStrictEqual(next, Shared.buildRequestContext(request));
+    assert.strictEqual(getRequestContext(base), first);
+  }
+  assert.notStrictEqual(getRequestContext({}), getRequestContext({}));
 });
 
 test("rebuilds selected runtime slices in the extracted runtime manager module", () => {

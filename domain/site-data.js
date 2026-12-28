@@ -1,4 +1,4 @@
-import { formatHostname, hostMatchesNormalizedRule, normalizeHostRule } from "./hosts.js";
+import { formatHostname, hostMatchesNormalizedRule, urlHostname } from "./hosts.js";
 
 export const DATA_TYPES = Object.freeze({
   cookie: "Cookies",
@@ -32,7 +32,7 @@ export function parseDomains(text) {
     try {
       const url = new URL(`http://${formatHostname(value)}`);
       if (url.port || (value.startsWith("[") && !value.endsWith("]"))) return [];
-      const host = normalizeHostRule(url.hostname);
+      const host = urlHostname(url);
       if (!host || value.endsWith(".") || host.includes("..") || host.startsWith(".") ||
           (/^\d+(\.\d+){3}$/.test(host) && host !== value) ||
           (!host.includes(":") && !/^[a-z0-9._-]+$/.test(host))) return [];

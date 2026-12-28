@@ -1,10 +1,11 @@
-import { normalizeHostRule } from "../domain/hosts.js";
-import { isActionableTabUrl } from "../domain/tabs.js";
+import { urlHostname } from "../domain/hosts.js";
+import { parseWebUrl } from "../domain/tabs.js";
 
 export function pageTarget(tab) {
-  if (!tab || tab.incognito || !tab.cookieStoreId || !isActionableTabUrl(tab.url)) return null;
-  const url = new URL(tab.url);
-  const host = normalizeHostRule(url.hostname);
+  if (!tab || tab.incognito || !tab.cookieStoreId) return null;
+  const url = parseWebUrl(tab.url);
+  if (!url) return null;
+  const host = urlHostname(url);
   if (!host) return null;
   return {
     storeId: tab.cookieStoreId,

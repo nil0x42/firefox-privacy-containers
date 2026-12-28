@@ -11,16 +11,13 @@ export const BLOCKED_REOPEN_PREFIXES = [
 
 const WEB_PROTOCOLS = new Set(["http:", "https:"]);
 
+export function parseWebUrl(url) {
+  const parsed = URL.parse(url);
+  return parsed && WEB_PROTOCOLS.has(parsed.protocol) ? parsed : null;
+}
+
 export function isActionableTabUrl(url) {
-  const value = normalizeText(url);
-  if (!value) {
-    return false;
-  }
-  try {
-    return WEB_PROTOCOLS.has(new URL(value).protocol);
-  } catch (_) {
-    return false;
-  }
+  return Boolean(parseWebUrl(url));
 }
 
 export function isExtensionTabUrl(url, extensionOrigin) {

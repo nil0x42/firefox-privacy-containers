@@ -363,6 +363,10 @@ test("parses request targets for http, https, ws and wss", () => {
     protocol: "wss:",
     host: "example.com",
   });
+  assert.strictEqual(Shared.parseRequestHost("wss://[2001:0db8::1]:8080/"), "2001:db8::1");
+  assert.strictEqual(Shared.parseRequestHost("https://BÜCHER.test./"), "xn--bcher-kva.test");
+  assert.strictEqual(Shared.parseRequestHost("http://127.1/"), "127.0.0.1");
+  assert.strictEqual(Shared.parseRequestTarget("invalid"), null);
   assert.strictEqual(Shared.parseRequestTarget("ftp://example.com"), null);
   assert.strictEqual(Shared.parseRequestHost("https://example.com/a"), "example.com");
   assert.strictEqual(Shared.parseRequestHost("ftp://example.com"), "");
