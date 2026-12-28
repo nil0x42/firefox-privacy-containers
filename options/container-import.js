@@ -8,6 +8,7 @@ import {
   remapConfig,
 } from "./config-transfer.js";
 import { requestDecision } from "./dom.js";
+import { withContainerStateLock } from "./container-order.js";
 import { importShortcutSnapshot } from "./shortcut-assignments.js";
 
 export function getContainerStateFingerprint(containers) {
@@ -120,6 +121,18 @@ export async function recoverImportTransaction(transaction, { interactive = true
     shortcutResult = await importShortcutSnapshot(transaction.shortcuts, platform);
   }
   return finishTransaction(action, shortcutResult);
+}
+
+export async function recoverPendingImport() {
+  const pending = async () => (await browser.storage.local.get(TRANSACTION_KEY))[TRANSACTION_KEY];
+  if (!await pending()) return null;
+  return withContainerStateLock(async () => {
+    // Another options page may have completed the import while we waited.
+    const transaction = await pending();
+    if (!transaction) return null;
+    const { os } = await browser.runtime.getPlatformInfo();
+    return recoverImportTransaction(transaction, { platform: os });
+  });
 }
 
 export async function replaceContainersFromImport(imported, snapshot, shortcuts, platform) {

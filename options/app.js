@@ -7,6 +7,7 @@ import * as ConfigTransfer from "./config-transfer.js";
 import * as IdentityChoices from "./contextual-identities.js";
 import {
   getConfigBundle,
+  getOptionsSnapshot,
   saveConfigBundle,
 } from "./config-client.js";
 import * as OptionsUi from "../domain/ui-state.js";
@@ -15,7 +16,7 @@ import { notifyBackgroundContainersChanged, reorderContainer, withContainerState
 import {
   applySameProfileContainers,
   getContainerStateFingerprint,
-  recoverImportTransaction,
+  recoverPendingImport,
   replaceContainersFromImport,
 } from "./container-import.js";
 import { getCommandConflictLabel, importShortcutSnapshot, onShortcutChange } from "./shortcut-assignments.js";
@@ -1009,19 +1010,10 @@ async function createHostRuleAndFocus() {
 }
 
 async function refreshState() {
-  const [bundle, containers, commands, identityChoices] =
-    await Promise.all([
-      getConfigBundle(),
-      browser.contextualIdentities.query({}),
-      browser.commands.getAll(),
-      IdentityChoices.getSupportedIdentityChoices(browser),
-    ]);
-
+  const { containers, commands, ...bundle } = await getOptionsSnapshot();
   syncDraftWithPersistedBundle(bundle);
   state.containers = containers;
   state.commands = commands;
-  state.colorChoices = identityChoices.colors;
-  state.iconChoices = identityChoices.icons;
 }
 
 function getTransferValidationOptions() {
@@ -1090,13 +1082,9 @@ function getCurrentTransferSnapshot() {
 }
 
 async function assertTransferStateUnchanged(snapshot) {
-  const [bundle, containers, commands] = await Promise.all([
-    getConfigBundle(),
-    browser.contextualIdentities.query({}),
-    browser.commands.getAll(),
-  ]);
+  const { meta, containers, commands } = await getOptionsSnapshot();
   if (
-    bundle.meta.revision !== snapshot.revision ||
+    meta.revision !== snapshot.revision ||
     getContainerStateFingerprint(containers) !== snapshot.containerFingerprint ||
     getShortcutStateFingerprint(commands) !== snapshot.shortcutFingerprint
   ) {
@@ -1296,27 +1284,21 @@ async function importConfigurationDocument(imported) {
   };
 }
 
-async function recoverPendingImport() {
-  const stored = await browser.storage.local.get(ConfigTransfer.TRANSACTION_KEY);
-  const transaction = stored[ConfigTransfer.TRANSACTION_KEY];
-  if (!transaction) {
-    return "";
-  }
-  const result = await recoverImportTransaction(transaction, {
-    platform: (await browser.runtime.getPlatformInfo()).os,
-  });
+function showImportRecovery(result) {
   if (!result.complete) {
-    return result.action === "ambiguous"
+    const message = result.action === "ambiguous"
       ? "An interrupted import needs attention. Firefox could not confirm which containers to keep."
       : "An interrupted import still has cleanup pending. Reopen this page to retry.";
+    setStatus(message, true);
+    return;
   }
   const shortcutWarning = getShortcutFailureMessage(result.shortcutResult);
   const message = result.action === "rollback"
     ? "Interrupted import rolled back safely."
     : result.action === "abandon"
-    ? "Interrupted cleanup stopped; remaining previous containers were kept."
+    ? "Interrupted cleanup stopped. The previous containers were kept."
     : "Interrupted import completed safely.";
-  return shortcutWarning ? `${message} ${shortcutWarning}` : message;
+  setStatus(shortcutWarning ? `${message} ${shortcutWarning}` : message, result.action === "abandon");
 }
 
 function downloadConfiguration(documentValue) {
@@ -2595,21 +2577,22 @@ function bindEvents() {
 
 async function main() {
   bindEvents();
-  const recoveryMessage = await withContainerStateLock(recoverPendingImport);
   const initialTarget = OptionsUi.parseOptionsTarget(window.location.hash);
-  const [ui] = await Promise.all([
+  const [ui, recovery, choices] = await Promise.all([
     initialTarget ? null : OptionsUi.loadOptionsUi(browser),
-    refreshState(),
+    recoverPendingImport(),
+    IdentityChoices.getSupportedIdentityChoices(browser),
   ]);
+  state.colorChoices = choices.colors;
+  state.iconChoices = choices.icons;
+  await refreshState();
   state.activeTab = initialTarget?.tabId || ui.activeTab;
   await Promise.all([
     render(initialTarget, state.containers),
     initialTarget && OptionsUi.saveOptionsUi(browser, state),
   ]);
   revealOptionsTarget(initialTarget);
-  if (recoveryMessage) {
-    setStatus(recoveryMessage, /pending|needs attention|stopped/.test(recoveryMessage));
-  }
+  if (recovery) showImportRecovery(recovery);
 }
 
 export {

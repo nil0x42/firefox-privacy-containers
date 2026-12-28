@@ -15,12 +15,19 @@ async function request(message) {
   return response.bundle;
 }
 
-function getConfigBundle() {
+export function getConfigBundle() {
   return request({ type: "config:get" });
 }
 
-function saveConfigBundle(expectedRevision, config, importId) {
+export function saveConfigBundle(expectedRevision, config, importId) {
   return request({ type: "config:save", expectedRevision, config, importId });
 }
 
-export { getConfigBundle, saveConfigBundle };
+export async function getOptionsSnapshot() {
+  const [bundle, containers, commands] = await Promise.all([
+    getConfigBundle(),
+    browser.contextualIdentities.query({}),
+    browser.commands.getAll(),
+  ]);
+  return { ...bundle, containers, commands };
+}

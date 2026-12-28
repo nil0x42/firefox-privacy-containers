@@ -1,5 +1,6 @@
 import { cookieEntry } from "../../domain/cookies.js";
 import { siteTargets } from "../../domain/site-data.js";
+import { withContainerStateLock } from "../../options/container-order.js";
 import { getCookies } from "../../utils/cookies.js";
 import { clearSites, deleteEntries, readSiteData, readValue, saveEntry } from "../../utils/site-data.js";
 
@@ -151,7 +152,8 @@ export async function testSiteData({ test, page, equal, admin, user, createTab, 
   }
 
   await test("expanding the popup filters keeps the picker ready for the next selection", async () => {
-    const { get, pick, close } = await openManager(other);
+    // Another options page can be waiting for confirmation of a transfer.
+    const { get, pick, close } = await withContainerStateLock(() => openManager(other));
     for (const [where, value] of [["#site-domains", "example.test"], ["#site-stores", admin.name]]) {
       pick(where, value);
       await waitFor(() => get(".site-data[aria-busy=false]"), "expanded filters");

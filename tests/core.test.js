@@ -16,6 +16,7 @@ import { importShortcutSnapshot } from "../options/shortcut-assignments.js";
 import {
   applySameProfileContainers,
   recoverImportTransaction,
+  recoverPendingImport,
   replaceContainersFromImport,
 } from "../options/container-import.js";
 import { createShortcutManager } from "../background/shortcuts.js";
@@ -1254,6 +1255,33 @@ test("an import preserves shortcut changes made elsewhere and accepts macOS alia
   assert.deepEqual(updates, [["b", ""], ["b", "Ctrl+B"]]);
   assert.equal(shortcuts.get("b"), "Alt+9");
   assert.deepEqual(result, { failedNames: ["b"], restoreFailedNames: ["b"] });
+});
+
+test("startup skips the container lock unless an import still needs recovery", async () => {
+  const local = createLocalStorageMock();
+  const locks = createSerializedLocksMock();
+  const removed = [];
+  const mock = {
+    storage: { local },
+    runtime: { getPlatformInfo: async () => ({ os: "linux" }) },
+    contextualIdentities: { async remove(id) { removed.push(id); } },
+  };
+  await withMockNavigator({ locks }, () => withMockBrowser(mock, async () => {
+    assert.equal(await recoverPendingImport(), null);
+    assert.equal(locks.names.length, 0);
+    local.values[ConfigTransfer.TRANSACTION_KEY] = {
+      version: ConfigTransfer.TRANSACTION_VERSION,
+      phase: "creating",
+      initialRevision: 0,
+      createdContainers: [{ cookieStoreId: "new" }],
+    };
+    const [first, second] = await Promise.all([recoverPendingImport(), recoverPendingImport()]);
+    assert.equal(first.action, "rollback");
+    assert.equal(second, null, "another page completed recovery while waiting");
+    assert.deepEqual(removed, ["new"]);
+    assert.equal(locks.names.length, 2);
+    assert.equal(locks.maxActive, 1);
+  }));
 });
 
 test("rolls back containers left by an interrupted pre-commit import", async () => {
