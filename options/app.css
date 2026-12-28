@@ -820,11 +820,6 @@ main {
     color: var(--text-muted);
   }
 
-  &.card-title-input-fill {
-    flex: 1 1 auto;
-    width: 100%;
-  }
-
   &:hover:not(:disabled),
   &:focus {
     border-color: var(--context-border);

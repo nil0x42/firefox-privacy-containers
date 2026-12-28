@@ -204,10 +204,10 @@ try {
     await createTab(url);
     const view = await waitFor(() => {
       const candidate = extensionView(url);
-      return candidate?.document.querySelector(`[data-cookie-store-id="${admin.cookieStoreId}"]`) && candidate;
+      return candidate?.document.getElementById(`containers:${admin.cookieStoreId}`) && candidate;
     }, "options container cards");
     equal([...view.document.querySelectorAll(".card-title-input")].some((input) => input.value === "Test admin"), true, "live container name");
-    const card = () => view.document.querySelector(`[data-cookie-store-id="${admin.cookieStoreId}"]`);
+    const card = () => view.document.getElementById(`containers:${admin.cookieStoreId}`);
     const query = (selector) => card().querySelector(selector);
     equal(view.document.querySelector(".container-proxy-option"), null, "proxy menus start empty");
     equal(view.document.querySelector(".container-identity-popover"), null, "appearance menus start empty");
@@ -232,6 +232,29 @@ try {
       button.click();
       await waitFor(() => view.document.querySelector(".tab-layout")?.dataset.activeTab === section && view.document.querySelector(selector), `${title} saved settings`);
     }
+  });
+
+  await test("new cards select their title and keep their identity after a move", async () => {
+    const url = browser.runtime.getURL("options/app.html#proxies");
+    const tab = await createTab(url);
+    await browser.tabs.update(tab.id, { active: true });
+    const doc = await waitFor(() => {
+      const current = extensionView(url)?.document;
+      return current?.querySelector(".proxy-card") && !current.hidden && current;
+    }, "visible proxy list");
+    const cards = () => [...doc.querySelectorAll(".proxy-card")];
+    const count = cards().length;
+    await doc.querySelector(".header-primary-action").onclick();
+    equal(cards().length, count + 1, "new proxy");
+    const added = cards().at(-1);
+    const title = added.querySelector(".card-title-input");
+    equal(doc.activeElement, title, "title focus");
+    equal(title.selectionStart, 0, "selection start");
+    equal(title.selectionEnd, title.value.length, "selection end");
+    await added.querySelector('[title="Move up"]').onclick();
+    equal(cards().at(-2).id, added.id, "moved card");
+    const saved = await getConfigBundle();
+    equal(saved.config.proxies.at(-2).title, title.value, "saved order");
   });
 
   const info = await browser.runtime.getBrowserInfo();

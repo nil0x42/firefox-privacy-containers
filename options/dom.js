@@ -1,5 +1,3 @@
-let inputMeasureContext = null;
-
 export function element(tag, className = "", text = "") {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -110,42 +108,6 @@ export function createTextarea(value, rows) {
     textarea.rows = rows;
   }
   return textarea;
-}
-
-export function syncAutoWidthTextInput(
-  input,
-  fallbackText,
-  minimumWidth = 136,
-) {
-  if (!input) {
-    return;
-  }
-
-  if (!inputMeasureContext) {
-    inputMeasureContext = document.createElement("canvas").getContext("2d");
-  }
-
-  if (!inputMeasureContext) {
-    input.style.width = `${minimumWidth}px`;
-    return;
-  }
-
-  const computed = window.getComputedStyle(input);
-  inputMeasureContext.font = computed.font;
-  const text = input.value || fallbackText || input.placeholder || "";
-  const metricsWidth = inputMeasureContext.measureText(text).width;
-  const paddingLeft = parseFloat(computed.paddingLeft || "0") || 0;
-  const paddingRight = parseFloat(computed.paddingRight || "0") || 0;
-  const borderLeft = parseFloat(computed.borderLeftWidth || "0") || 0;
-  const borderRight = parseFloat(computed.borderRightWidth || "0") || 0;
-  const nextWidth = Math.ceil(
-    Math.max(
-      minimumWidth,
-      metricsWidth + paddingLeft + paddingRight + borderLeft + borderRight + 8,
-    ),
-  );
-
-  input.style.width = `${nextWidth}px`;
 }
 
 export function createCheckbox(checked) {

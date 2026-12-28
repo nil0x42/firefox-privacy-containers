@@ -28,9 +28,18 @@ import {
   requestDecision,
   createSelect,
   createTextarea,
-  syncAutoWidthTextInput,
 } from "./dom.js";
 import { createTokenPicker, getContainerChoices } from "./picker.js";
+import {
+  captureCardMove,
+  createCardTitleInput,
+  findCard,
+  focusNewCard,
+  highlightCard,
+  showPendingHighlight,
+  syncCardTitleWidths,
+  syncStickyHeaderMetrics,
+} from "./cards.js";
 import { createSiteData } from "./site-data.js";
 import { closeAppearance, createAppearance, paintIdentity } from "./appearance.js";
 import { createProxyPicker, getProxyChoices } from "./proxy-picker.js";
@@ -58,7 +67,6 @@ const EYE_CLOSED_ICON_SVG =
 const HEADER_TEXTAREA_PLACEHOLDER = "X-Example: value\nX-Trace-Id: 12345";
 const HOST_RULE_PATTERNS_PLACEHOLDER =
   "example.com\n*.corp.internal\ndev-*.tesla.com";
-const STICKY_HEADER_SCROLL_GAP = 12;
 const CONFIG_RELOAD_MESSAGE =
   "Configuration changed elsewhere. Click Refresh to reload it here.";
 const CONFIG_RELOAD_CONFIRMATION =
@@ -67,32 +75,10 @@ const FIREFOX_EXTERNAL_LINK_CONTAINER_PREF =
   "browser.link.force_default_user_context_id_for_external_opens";
 const REFRESH_ICON_SVG =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 5v6h-6M20 11a8 8 0 1 0-2 6"/></svg>';
-const CARD_COLLECTIONS = Object.freeze({
-  containers: Object.freeze({
-    selector: ".container-card[data-cookie-store-id]",
-    datasetKey: "cookieStoreId",
-  }),
-  proxies: Object.freeze({
-    selector: ".proxy-card[data-proxy-id]",
-    datasetKey: "proxyId",
-  }),
-  hostRules: Object.freeze({
-    selector: ".host-rule-card[data-host-rule-id]",
-    datasetKey: "hostRuleId",
-  }),
-});
-const CARD_COLLECTION_BY_TAB_ID = Object.freeze({
-  containers: "containers",
-  proxies: "proxies",
-  "host-rules": "hostRules",
-});
 
 const state = createOptionsState();
 let siteData = null;
 
-let navigationHighlightTimer = 0;
-let pendingNavigationHighlight = null;
-const CARD_TITLE_MIN_WIDTH = 112;
 
 function getOptionsAppRoot() {
   return document.getElementById("app");
@@ -112,37 +98,6 @@ function ensureTabLayoutRoot() {
   }
 
   return layout;
-}
-
-function restorePendingFieldFocus() {
-  const pending = state.pendingFocusRestore;
-  state.pendingFocusRestore = null;
-
-  if (!pending) {
-    return null;
-  }
-
-  const target = document.querySelector(
-    `[data-focus-id="${CSS.escape(pending.focusId)}"]`,
-  );
-
-  if (
-    !target ||
-    !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)
-  ) {
-    return null;
-  }
-
-  target.focus({ preventScroll: true });
-
-  if (
-    typeof pending.selectionStart === "number" &&
-    typeof pending.selectionEnd === "number"
-  ) {
-    target.setSelectionRange(pending.selectionStart, pending.selectionEnd);
-  }
-
-  return target;
 }
 
 function buildTabSummaries(config, containers) {
@@ -200,51 +155,6 @@ function shouldShowExternalContainerGuessWarning(config, containers) {
   });
 }
 
-function syncStickyHeaderMetrics() {
-  const header = document.getElementById("sticky-header");
-  const height = window.getComputedStyle(header).position === "static"
-    ? 0 : header.getBoundingClientRect().height;
-  document.documentElement.style.setProperty(
-    "--sticky-header-offset", `${Math.ceil(height) + STICKY_HEADER_SCROLL_GAP}px`,
-  );
-}
-
-function nextAnimationFrame() {
-  return new Promise((resolve) => {
-    window.requestAnimationFrame(resolve);
-  });
-}
-
-function revealElementBelowStickyHeader(target, behavior = "smooth") {
-  if (!target) {
-    return false;
-  }
-
-  const header = document.getElementById("sticky-header");
-  const stickyBottom = header
-    ? header.getBoundingClientRect().bottom
-    : 0;
-  const targetRect = target.getBoundingClientRect();
-  const minimumTop = stickyBottom + STICKY_HEADER_SCROLL_GAP;
-  const maximumBottom = window.innerHeight - STICKY_HEADER_SCROLL_GAP;
-  const alreadyVisible =
-    targetRect.top >= minimumTop && targetRect.bottom <= maximumBottom;
-
-  if (alreadyVisible) {
-    return false;
-  }
-
-  const nextScrollTop = Math.max(
-    0,
-    window.scrollY + targetRect.top - minimumTop,
-  );
-  window.scrollTo({
-    top: nextScrollTop,
-    behavior,
-  });
-  return true;
-}
-
 function getOptionsTargetUrl(tabId, targetId = "") {
   return OptionsUi.buildOptionsTargetUrl(browser, tabId, targetId);
 }
@@ -254,72 +164,10 @@ function setOptionsLocation(tabId, targetId = "", method = "pushState") {
   window.history[method](null, "", hash);
 }
 
-function getOptionsTargetCard({ tabId, targetId }) {
-  const collection = CARD_COLLECTION_BY_TAB_ID[tabId];
-  const definition = CARD_COLLECTIONS[collection];
-
-  return Array.from(document.querySelectorAll(definition.selector)).find(
-    (card) => card.dataset[definition.datasetKey] === targetId,
-  ) || null;
-}
-
-function clearNavigationHighlight() {
-  window.clearTimeout(navigationHighlightTimer);
-  navigationHighlightTimer = 0;
-  document.querySelectorAll(".is-navigation-target").forEach((element) => {
-    element.classList.remove("is-navigation-target");
-  });
-}
-
-function getNavigationScrollBehavior() {
-  return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-    ? "auto"
-    : "smooth";
-}
-
-function showNavigationHighlight(target) {
-  const card = getOptionsTargetCard(target);
-  if (!card) {
-    return false;
-  }
-
-  pendingNavigationHighlight = null;
-  clearNavigationHighlight();
-  revealElementBelowStickyHeader(card, getNavigationScrollBehavior());
-  card.classList.add("is-navigation-target");
-  navigationHighlightTimer = window.setTimeout(() => {
-    card.classList.remove("is-navigation-target");
-    navigationHighlightTimer = 0;
-  }, 2400);
-  return true;
-}
-
-async function revealOptionsTarget(target) {
-  if (!target?.targetId || target.tabId === "site-data") {
-    pendingNavigationHighlight = null;
-    clearNavigationHighlight();
-    return true;
-  }
-
-  await nextAnimationFrame();
-  const card = getOptionsTargetCard(target);
-  if (!card) {
-    pendingNavigationHighlight = null;
-    clearNavigationHighlight();
+function revealOptionsTarget(target) {
+  if (!highlightCard(target)) {
     setStatus("The requested configuration item no longer exists.", true);
-    return false;
   }
-
-  revealElementBelowStickyHeader(
-    card,
-    document.hidden ? "auto" : getNavigationScrollBehavior(),
-  );
-  if (document.hidden) {
-    pendingNavigationHighlight = target;
-    return true;
-  }
-
-  return showNavigationHighlight(target);
 }
 
 async function navigateToOptionsTarget(target, updateLocation = false) {
@@ -338,7 +186,7 @@ async function navigateToOptionsTarget(target, updateLocation = false) {
     setOptionsLocation(target.tabId, target.targetId);
   }
   await Promise.all([render(target), OptionsUi.saveOptionsUi(browser, state)]);
-  if (state.activeTab === target.tabId) await revealOptionsTarget(target);
+  if (state.activeTab === target.tabId) revealOptionsTarget(target);
 }
 
 function bindOptionsReferenceLink(link, target) {
@@ -352,25 +200,6 @@ function bindOptionsReferenceLink(link, target) {
       setStatus(error.message, true);
     });
   };
-}
-
-function keepElementClearOfStickyHeader(target) {
-  if (!target) {
-    return;
-  }
-
-  const header = document.getElementById("sticky-header");
-  if (!header) {
-    return;
-  }
-
-  const minimumTop = header.getBoundingClientRect().bottom + STICKY_HEADER_SCROLL_GAP;
-  const rect = target.getBoundingClientRect();
-  if (rect.top >= minimumTop) {
-    return;
-  }
-
-  window.scrollBy(0, rect.top - minimumTop);
 }
 
 function getStatusSignature(message, isError, hasAction) {
@@ -515,46 +344,6 @@ function createCardTopInfo(options) {
   };
 }
 
-function createCardTitleInput(value, placeholder, options) {
-  const input = createInput(value, placeholder);
-  input.className = "card-title-input card-top-actionable";
-
-  if (options && options.fill) {
-    input.classList.add("card-title-input-fill");
-  }
-
-  if (options && options.persistentActive) {
-    input.classList.add("card-top-persistent-active");
-  }
-
-  if (options && options.focusId) {
-    input.dataset.focusId = options.focusId;
-  }
-
-  if (options && options.autoWidthMin) {
-    input.dataset.cardTitleAutoWidthMin = String(options.autoWidthMin);
-  }
-
-  if (options && options.disabled) {
-    input.disabled = true;
-  }
-
-  return input;
-}
-
-function syncCardTitleInputWidth(input, fallbackText) {
-  if (!input) {
-    return;
-  }
-
-  const minimumWidth = Number(input.dataset.cardTitleAutoWidthMin || "0");
-  if (!minimumWidth) {
-    return;
-  }
-
-  syncAutoWidthTextInput(input, fallbackText, minimumWidth);
-}
-
 function createPasswordField(value, placeholder) {
   const input = createInput(value, placeholder, "password");
   const toggle = actionButton("", () => {
@@ -672,21 +461,6 @@ function canKeepContainerVisibleName(cookieStoreId, name) {
     normalizeVisibleContainerName(current.name) ===
     normalizeVisibleContainerName(name)
   );
-}
-
-function setPendingFieldFocus(focusId, selectionStart, selectionEnd) {
-  state.pendingFocusRestore = {
-    focusId,
-    selectionStart:
-      typeof selectionStart === "number" ? selectionStart : null,
-    selectionEnd: typeof selectionEnd === "number" ? selectionEnd : null,
-  };
-}
-
-function queuePendingCardInsert(collection, itemId, focusId, titleValue) {
-  state.pendingInteractions[collection].insert = itemId ? { itemId } : null;
-  const selectionEnd = typeof titleValue === "string" ? titleValue.length : null;
-  setPendingFieldFocus(focusId, 0, selectionEnd);
 }
 
 function createAvailableNumberedName(prefix, existingCount, hasConflict) {
@@ -1187,75 +961,39 @@ async function createContainerAndFocus() {
     )?.cookieStoreId ||
     "";
 
-  if (cookieStoreId) {
-    queuePendingCardInsert(
-      "containers",
-      cookieStoreId,
-      `container-name:${cookieStoreId}`,
-      title,
-    );
-  }
-
   await render();
+  if (cookieStoreId) focusNewCard("containers", cookieStoreId);
   setStatus("Container created.", false);
 }
 
-async function commitConfigCollectionMutation({
-  nextConfig,
-  message,
-  renderShellAfter = false,
-}) {
+async function commitConfigCollectionMutation({ nextConfig, message, renderShellAfter = false }) {
   const previousConfig = state.config;
   state.config = nextConfig;
-
   try {
     await persistConfigNow(message);
-    if (renderShellAfter) {
-      renderShell();
-    }
-    await renderActiveTabContent();
   } catch (error) {
     state.config = previousConfig;
     throw error;
   }
+  if (renderShellAfter) renderShell();
+  await renderActiveTabContent();
 }
 
-async function insertConfigCollectionItem({
-  collection,
-  item,
-  position,
-  focusId,
-  focusValue,
-  message,
-  activeTab = "",
-}) {
+async function insertConfigCollectionItem({ collection, item, position, message, activeTab }) {
   const items = state.config[collection];
-  const nextItems =
-    position === "start" ? [item, ...items] : [...items, item];
-  const nextConfig = {
-    ...state.config,
-    [collection]: nextItems,
-  };
+  const nextItems = position === "start" ? [item, ...items] : [...items, item];
   if (activeTab) {
     state.activeTab = activeTab;
+    setOptionsLocation(activeTab, "", "replaceState");
     await OptionsUi.saveOptionsUi(browser, state);
   }
-
-  queuePendingCardInsert(collection, item.id, focusId, focusValue);
-
-  try {
-    await commitConfigCollectionMutation({
-      nextConfig,
-      message,
-      renderShellAfter: true,
-    });
-  } catch (error) {
-    state.pendingInteractions[collection].insert = null;
-    state.pendingFocusRestore = null;
-    throw error;
-  }
-
-  setStatus(message, false);
+  const tabId = state.activeTab;
+  await commitConfigCollectionMutation({
+    nextConfig: { ...state.config, [collection]: nextItems },
+    message,
+    renderShellAfter: true,
+  });
+  focusNewCard(tabId, item.id);
 }
 
 async function moveConfigCollectionItem({
@@ -1263,7 +1001,6 @@ async function moveConfigCollectionItem({
   itemId,
   direction,
   card,
-  event,
   message,
 }) {
   const items = state.config[collection];
@@ -1273,8 +1010,7 @@ async function moveConfigCollectionItem({
     return false;
   }
 
-  captureReorderScrollAnchor(collection, card, itemId, event);
-  captureReorderSnapshot(collection, itemId);
+  const restorePosition = captureCardMove(card);
 
   const nextItems = items.slice();
   const [movedItem] = nextItems.splice(index, 1);
@@ -1283,6 +1019,7 @@ async function moveConfigCollectionItem({
     nextConfig: { ...state.config, [collection]: nextItems },
     message,
   });
+  restorePosition();
   return true;
 }
 
@@ -1306,15 +1043,13 @@ function appendCollectionMoveActions(
   ];
 
   directions.forEach(({ title, icon, direction, disabled }) => {
-    const button = createIconButton(title, icon, async (event) => {
-      await onMove(direction, event);
-    });
+    const button = createIconButton(title, icon, () => onMove(direction));
     button.disabled = disabled;
     headerActions.appendChild(button);
   });
 }
 
-async function moveContainerCard({ slotEntry, index, direction, card, event }) {
+async function moveContainerCard({ slotEntry, index, direction, card }) {
   const targetIndex = index + direction;
   if (
     state.containerReorderInFlight ||
@@ -1324,8 +1059,7 @@ async function moveContainerCard({ slotEntry, index, direction, card, event }) {
     return false;
   }
 
-  captureReorderScrollAnchor("containers", card, slotEntry.cookieStoreId, event);
-  captureReorderSnapshot("containers", slotEntry.cookieStoreId);
+  const restorePosition = captureCardMove(card);
   state.containerReorderInFlight = true;
 
   try {
@@ -1335,6 +1069,7 @@ async function moveContainerCard({ slotEntry, index, direction, card, event }) {
     try {
       await refreshState();
       await renderActiveTabContent();
+      restorePosition();
     } catch (_) {
       warnings.push("Reload this page to refresh the displayed order.");
     }
@@ -1379,8 +1114,6 @@ async function createProxyAndFocus(options) {
     collection: "proxies",
     item: proxy,
     position: "end",
-    focusId: `proxy-title:${proxy.id}`,
-    focusValue: title,
     message: "Proxy created.",
     activeTab: activateTab ? "proxies" : "",
   });
@@ -1401,8 +1134,6 @@ async function createHostRuleAndFocus() {
     collection: "hostRules",
     item: rule,
     position: "start",
-    focusId: `host-rule-name:${rule.id}`,
-    focusValue: title,
     message: "Host Rule created.",
   });
 }
@@ -2932,213 +2663,6 @@ function syncVisibleShortcutFields(root) {
   });
 }
 
-function captureReorderScrollAnchor(collection, card, itemId, event) {
-  const pending = state.pendingInteractions[collection];
-  if (!card || !itemId || !event) {
-    pending.scrollAnchor = null;
-    return;
-  }
-
-  const rect = card.getBoundingClientRect();
-  pending.scrollAnchor = {
-    itemId,
-    pointerClientY: event.clientY,
-    pointerOffsetY: event.clientY - rect.top,
-  };
-}
-
-function captureReorderSnapshot(collection, movedItemId) {
-  const { selector, datasetKey } = CARD_COLLECTIONS[collection];
-  const pending = state.pendingInteractions[collection];
-  const cards = Array.from(
-    document.querySelectorAll(selector),
-  );
-
-  if (!cards.length || !movedItemId) {
-    pending.reorder = null;
-    return;
-  }
-
-  pending.reorder = {
-    movedItemId,
-    positionsById: new Map(
-      cards.map((card) => [
-        card.dataset[datasetKey],
-        {
-          top: card.getBoundingClientRect().top,
-          left: card.getBoundingClientRect().left,
-        },
-      ]),
-    ),
-  };
-}
-
-async function restorePendingReorderScrollAnchor(collection) {
-  const { selector, datasetKey } = CARD_COLLECTIONS[collection];
-  const pending = state.pendingInteractions[collection];
-  const anchor = pending.scrollAnchor;
-  if (!anchor) {
-    return;
-  }
-
-  pending.scrollAnchor = null;
-
-  await nextAnimationFrame();
-
-  const target = Array.from(document.querySelectorAll(selector)).find(
-    (element) => element.dataset[datasetKey] === anchor.itemId,
-  );
-  if (!target) {
-    return;
-  }
-
-  const rect = target.getBoundingClientRect();
-  const deltaY = rect.top + anchor.pointerOffsetY - anchor.pointerClientY;
-  if (Math.abs(deltaY) >= 1) {
-    window.scrollBy(0, deltaY);
-  }
-
-  keepElementClearOfStickyHeader(target);
-}
-
-function getCardAnimationColors(card) {
-  const computed = window.getComputedStyle(card);
-  const contextAccent =
-    computed.getPropertyValue("--context-accent").trim() || computed.borderColor;
-  return {
-    accent: contextAccent,
-    restingBorder: computed.borderColor,
-    restingShadow: computed.boxShadow === "none" ? "" : computed.boxShadow,
-  };
-}
-
-function buildReorderKeyframes(card, deltaX, deltaY, isMovedCard) {
-  const colors = getCardAnimationColors(card);
-  return [
-    {
-      transform: `translate(${deltaX}px, ${deltaY}px)`,
-      boxShadow: isMovedCard
-        ? `0 10px 24px color-mix(in srgb, ${colors.accent} 18%, transparent)`
-        : colors.restingShadow,
-      borderColor: isMovedCard ? colors.accent : colors.restingBorder,
-    },
-    {
-      transform: "translate(0, 0)",
-      boxShadow: colors.restingShadow,
-      borderColor: colors.restingBorder,
-    },
-  ];
-}
-
-function buildInsertKeyframes(card) {
-  const colors = getCardAnimationColors(card);
-  const restingShadowSuffix = colors.restingShadow
-    ? `, ${colors.restingShadow}`
-    : "";
-
-  return [
-    {
-      opacity: 0.45,
-      transform: "translateY(16px)",
-      boxShadow: `0 10px 24px color-mix(in srgb, ${colors.accent} 12%, transparent)`,
-      borderColor: colors.accent,
-    },
-    {
-      opacity: 1,
-      transform: "translateY(0)",
-      boxShadow: `0 0 0 1px color-mix(in srgb, ${colors.accent} 24%, transparent)${restingShadowSuffix}`,
-      borderColor: colors.accent,
-    },
-    {
-      opacity: 1,
-      transform: "translateY(0)",
-      boxShadow: colors.restingShadow,
-      borderColor: colors.restingBorder,
-    },
-  ];
-}
-
-async function playPendingReorderAnimation(collection) {
-  const { selector, datasetKey } = CARD_COLLECTIONS[collection];
-  const pending = state.pendingInteractions[collection];
-  const reorder = pending.reorder;
-  if (!reorder) {
-    return;
-  }
-
-  pending.reorder = null;
-
-  await nextAnimationFrame();
-
-  const cards = Array.from(document.querySelectorAll(selector));
-
-  cards.forEach((card) => {
-    const previous = reorder.positionsById.get(card.dataset[datasetKey]);
-    if (!previous || !card.animate) {
-      return;
-    }
-
-    const rect = card.getBoundingClientRect();
-    const deltaX = previous.left - rect.left;
-    const deltaY = previous.top - rect.top;
-    if (Math.abs(deltaX) < 1 && Math.abs(deltaY) < 1) {
-      return;
-    }
-
-    card.animate(
-      buildReorderKeyframes(
-        card,
-        deltaX,
-        deltaY,
-        card.dataset[datasetKey] === reorder.movedItemId,
-      ),
-      {
-        duration: 210,
-        easing: "cubic-bezier(0.22, 0.9, 0.26, 1)",
-      },
-    );
-  });
-}
-
-async function playPendingInsertEffects(collection) {
-  const { selector, datasetKey } = CARD_COLLECTIONS[collection];
-  const pendingInteraction = state.pendingInteractions[collection];
-  const pending = pendingInteraction.insert;
-  if (!pending) {
-    return false;
-  }
-
-  pendingInteraction.insert = null;
-
-  await nextAnimationFrame();
-
-  const target = Array.from(document.querySelectorAll(selector)).find(
-    (element) => element.dataset[datasetKey] === pending.itemId,
-  );
-  if (!target) {
-    return false;
-  }
-
-  revealElementBelowStickyHeader(target, "smooth");
-
-  if (target.animate) {
-    target.animate(buildInsertKeyframes(target), {
-      duration: 480,
-      easing: "cubic-bezier(0.22, 0.9, 0.26, 1)",
-    });
-  }
-
-  const focusedField = restorePendingFieldFocus();
-  if (
-    focusedField instanceof HTMLInputElement &&
-    focusedField.classList.contains("card-title-input")
-  ) {
-    syncCardTitleInputWidth(focusedField, focusedField.placeholder);
-  }
-
-  return Boolean(focusedField);
-}
-
 function renderGlobalOptions(root) {
   const panel = createPanel(
     "Global Options",
@@ -3335,7 +2859,7 @@ function createContainerCard(
   );
   const isAmbiguous = ambiguousContainerIds.has(slotEntry.cookieStoreId);
   const card = element("article", "editor-card container-card");
-  card.dataset.cookieStoreId = slotEntry.cookieStoreId;
+  card.id = `containers:${slotEntry.cookieStoreId}`;
 
   const header = element("div", "card-top");
 
@@ -3347,8 +2871,6 @@ function createContainerCard(
 
   const titleRow = element("div", "card-header-title-row");
   const nameInput = createCardTitleInput(slotEntry.name, "Container name", {
-    focusId: isDefault ? "" : `container-name:${slotEntry.cookieStoreId}`,
-    autoWidthMin: CARD_TITLE_MIN_WIDTH,
     persistentActive: !isDefault,
     disabled: isDefault,
   });
@@ -3380,8 +2902,8 @@ function createContainerCard(
     appendCollectionMoveActions(headerActions, {
       index,
       totalItems: totalCustomContainers,
-      onMove: (direction, event) =>
-        moveContainerCard({ slotEntry, index, direction, card, event }),
+      onMove: (direction) =>
+        moveContainerCard({ slotEntry, index, direction, card }),
     });
 
     headerActions.appendChild(
@@ -3503,7 +3025,7 @@ function createContainerCard(
 
   if (!isDefault) {
     nameInput.oninput = () => {
-      syncCardTitleInputWidth(nameInput, nameInput.placeholder);
+      syncCardTitleWidths([nameInput]);
       saveIdentity(500);
     };
   }
@@ -3526,12 +3048,6 @@ function createContainerCard(
     pruneContainerSetting(slotEntry.cookieStoreId);
     scheduleConfigSave(0, "Container saved.");
   };
-
-  window.requestAnimationFrame(() => {
-    if (nameInput.isConnected) {
-      syncCardTitleInputWidth(nameInput, nameInput.placeholder || slotEntry.name);
-    }
-  });
 
   return card;
 }
@@ -3569,20 +3085,13 @@ function renderContainersTab(root, containerIntegrity) {
 function createProxyCard(proxy, index, totalProxies, dependents = []) {
   const draft = { ...proxy, port: String(proxy.port || ""), bypass: { ...proxy.bypass } };
   const card = element("article", "editor-card proxy-card");
-  card.dataset.proxyId = proxy.id;
+  card.id = `proxies:${proxy.id}`;
 
   const header = element("div", "card-top");
 
   const main = element("div", "card-header-main");
   const titleRow = element("div", "card-header-title-row");
-  const titleInput = createCardTitleInput(
-    draft.title,
-    Proxies.getProxyDisplayName(proxy),
-    {
-      focusId: `proxy-title:${proxy.id}`,
-      autoWidthMin: CARD_TITLE_MIN_WIDTH,
-    },
-  );
+  const titleInput = createCardTitleInput(draft.title, Proxies.getProxyDisplayName(proxy));
   titleRow.appendChild(titleInput);
   main.appendChild(titleRow);
   header.appendChild(main);
@@ -3617,13 +3126,12 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
   appendCollectionMoveActions(headerActions, {
     index,
     totalItems: totalProxies,
-    onMove: (direction, event) =>
+    onMove: (direction) =>
       moveConfigCollectionItem({
         collection: "proxies",
         itemId: proxy.id,
         direction,
         card,
-        event,
         message: "Proxy moved.",
       }),
   });
@@ -3671,17 +3179,6 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
   header.appendChild(usageInfo.root);
   header.appendChild(headerActions);
   card.appendChild(header);
-
-  window.requestAnimationFrame(() => {
-    if (!titleInput.isConnected) {
-      return;
-    }
-
-    syncCardTitleInputWidth(
-      titleInput,
-      titleInput.placeholder || Proxies.getProxyDisplayName(proxy),
-    );
-  });
 
   const configGrid = element("div", "config-grid proxy-config-grid");
 
@@ -3825,11 +3322,11 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
     const nextProxy = Proxies.normalizeProxy(draft);
     error.hidden = true;
     error.textContent = "";
-    titleInput.placeholder = Proxies.getProxyDisplayName(nextProxy);
-    syncCardTitleInputWidth(
-      titleInput,
-      Proxies.getProxyDisplayName(nextProxy),
-    );
+    const displayName = Proxies.getProxyDisplayName(nextProxy);
+    if (titleInput.placeholder !== displayName) {
+      titleInput.placeholder = displayName;
+      if (!titleInput.value) syncCardTitleWidths([titleInput]);
+    }
     syncProxyStatus(nextProxy);
     const proxyIndex = state.config.proxies.findIndex(
       (entry) => entry.id === proxy.id,
@@ -3842,7 +3339,7 @@ function createProxyCard(proxy, index, totalProxies, dependents = []) {
 
   titleInput.oninput = () => {
     draft.title = titleInput.value;
-    syncCardTitleInputWidth(titleInput, titleInput.placeholder);
+    syncCardTitleWidths([titleInput]);
     applyDraft(250);
   };
   hostInput.oninput = () => {
@@ -3948,16 +3445,13 @@ function createHostRuleCard(
   containerChoices,
 ) {
   const card = element("article", "editor-card host-rule-card");
-  card.dataset.hostRuleId = rule.id;
+  card.id = `host-rules:${rule.id}`;
 
   const header = element("div", "card-top");
 
   const main = element("div", "card-header-main");
   const titleRow = element("div", "card-header-title-row");
-  const nameInput = createCardTitleInput(rule.name, "Customer Portal", {
-    focusId: `host-rule-name:${rule.id}`,
-    autoWidthMin: CARD_TITLE_MIN_WIDTH,
-  });
+  const nameInput = createCardTitleInput(rule.name, "Customer Portal");
   titleRow.appendChild(nameInput);
   main.appendChild(titleRow);
   header.appendChild(main);
@@ -3990,13 +3484,12 @@ function createHostRuleCard(
   appendCollectionMoveActions(headerActions, {
     index,
     totalItems: totalRules,
-    onMove: (direction, event) =>
+    onMove: (direction) =>
       moveConfigCollectionItem({
         collection: "hostRules",
         itemId: rule.id,
         direction,
         card,
-        event,
         message: "Host Rule moved.",
       }),
   });
@@ -4024,17 +3517,6 @@ function createHostRuleCard(
 
   header.appendChild(headerActions);
   card.appendChild(header);
-
-  window.requestAnimationFrame(() => {
-    if (!nameInput.isConnected) {
-      return;
-    }
-
-    syncCardTitleInputWidth(
-      nameInput,
-      nameInput.placeholder || rule.name,
-    );
-  });
 
   const body = element("div", "host-rule-card-body");
 
@@ -4214,7 +3696,7 @@ function createHostRuleCard(
 
   nameInput.oninput = () => {
     draft.name = nameInput.value;
-    syncCardTitleInputWidth(nameInput, nameInput.placeholder);
+    syncCardTitleWidths([nameInput]);
     applyDraft(250, "Host Rule saved.");
   };
 
@@ -4361,9 +3843,7 @@ async function renderActiveTabContent(target, initialContainers) {
 
   if (state.activeTab === "containers") {
     renderContainersTab(layout, containerIntegrity);
-    if (previousAppearance) layout.querySelector(
-      `.container-card[data-cookie-store-id="${CSS.escape(previousAppearance)}"] .identity-trigger`,
-    )?.click();
+    if (previousAppearance) findCard("containers", previousAppearance)?.querySelector(".identity-trigger")?.click();
   } else if (state.activeTab === "proxies") {
     renderProxiesTab(layout, containerIntegrity);
   } else if (state.activeTab === "host-rules") {
@@ -4371,26 +3851,7 @@ async function renderActiveTabContent(target, initialContainers) {
   }
 
   syncStickyHeaderMetrics();
-  const collections = Object.keys(CARD_COLLECTIONS);
-  for (const collection of collections) {
-    await restorePendingReorderScrollAnchor(collection);
-  }
-  for (const collection of collections) {
-    await playPendingReorderAnimation(collection);
-  }
-  let restoredInsertedField = false;
-  for (const collection of collections) {
-    if (await playPendingInsertEffects(collection)) {
-      restoredInsertedField = true;
-      break;
-    }
-  }
-
-  if (!restoredInsertedField) {
-    restorePendingFieldFocus();
-  }
-
-
+  syncCardTitleWidths(layout.querySelectorAll(".card-title-input"));
 }
 
 function bindEvents() {
@@ -4427,9 +3888,7 @@ function bindEvents() {
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "hidden") {
-      if (pendingNavigationHighlight) {
-        showNavigationHighlight(pendingNavigationHighlight);
-      }
+      showPendingHighlight();
       return;
     }
 
@@ -4484,7 +3943,7 @@ async function main() {
     render(initialTarget, state.containers),
     initialTarget && OptionsUi.saveOptionsUi(browser, state),
   ]);
-  await revealOptionsTarget(initialTarget);
+  revealOptionsTarget(initialTarget);
   if (recoveryMessage) {
     setStatus(recoveryMessage, /pending|needs attention/.test(recoveryMessage));
   }
@@ -4493,8 +3952,6 @@ async function main() {
 export {
   applyContainerReorderTransaction,
   applySameProfileContainers,
-  buildInsertKeyframes,
-  buildReorderKeyframes,
   buildTabSummaries,
   cleanupImportTransaction,
   getInternalShortcutConflictIssue,

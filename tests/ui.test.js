@@ -16,6 +16,7 @@ import {
   getReopenableTabValidation,
 } from "../domain/tabs.js";
 import IdentityChoices from "../options/contextual-identities.js";
+import { buildInsertKeyframes, buildReorderKeyframes } from "../options/cards.js";
 import * as OptionsApp from "../options/app.js";
 import { showNotification } from "../background/notifications.js";
 
@@ -263,10 +264,6 @@ test("keeps critical UI palette pairs at accessible contrast", () => {
 });
 
 test("derives card motion colors from the active card context", () => {
-  const {
-    buildInsertKeyframes,
-    buildReorderKeyframes,
-  } = OptionsApp;
   const previousWindow = global.window;
   global.window = {
     getComputedStyle() {

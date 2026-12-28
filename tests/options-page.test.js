@@ -190,7 +190,7 @@ test("initializes the options page from Firefox-owned state", async () => {
     );
     assert.strictEqual(
       documentValue
-        .querySelector('[data-cookie-store-id="firefox-container-1"]')
+        .getElementById("containers:firefox-container-1")
         .classList.contains("is-navigation-target"),
       true,
     );
@@ -322,7 +322,7 @@ test("initializes the options page from Firefox-owned state", async () => {
     );
     assert.strictEqual(
       documentValue
-        .querySelector('[data-cookie-store-id="firefox-container-1"]')
+        .getElementById("containers:firefox-container-1")
         .classList.contains("is-navigation-target"),
       true,
     );
@@ -395,10 +395,35 @@ test("initializes the options page from Firefox-owned state", async () => {
     documentValue.dispatchEvent(new dom.window.Event("visibilitychange"));
     assert.strictEqual(
       documentValue
-        .querySelector('[data-cookie-store-id="firefox-container-1"]')
+        .getElementById("containers:firefox-container-1")
         .classList.contains("is-navigation-target"),
       true,
     );
+
+    // A new card selects its title. Moving it keeps the original screen position.
+    await getTabButton("Proxies").onclick();
+    const animations = [];
+    const scrolls = [];
+    dom.window.HTMLElement.prototype.animate = (...args) => animations.push(args);
+    dom.window.scrollBy = (x, y) => scrolls.push([x, y]);
+    dom.window.HTMLElement.prototype.getBoundingClientRect = function () {
+      const index = [...documentValue.querySelectorAll(".proxy-card")].indexOf(this);
+      return { top: 100 + 180 * index, height: 50, bottom: 150 + 180 * index, left: 0 };
+    };
+    await documentValue.querySelector(".header-primary-action").onclick();
+    const created = documentValue.querySelectorAll(".proxy-card")[1];
+    const title = created.querySelector(".card-title-input");
+    assert.equal(documentValue.activeElement, title);
+    assert.deepEqual([title.selectionStart, title.selectionEnd], [0, title.value.length]);
+    await created.querySelector('[title="Move up"]').onclick();
+    assert.equal(documentValue.querySelector(".proxy-card").id, created.id);
+    assert.deepEqual(scrolls, [[0, -180]]);
+    assert.equal(animations.length, 0, "reduced motion is respected");
+    dom.window.matchMedia = () => ({ matches: false });
+    await documentValue.querySelector('.proxy-card [title="Move down"]').onclick();
+    assert.equal(documentValue.querySelectorAll(".proxy-card")[1].id, created.id);
+    assert.deepEqual(scrolls.at(-1), [0, 180]);
+    assert.ok(animations.length > 0);
   } finally {
     dom.window.close();
     delete globalThis.browser;
