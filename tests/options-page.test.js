@@ -89,6 +89,7 @@ test("initializes the options page from Firefox-owned state", async () => {
   globalThis.HTMLTextAreaElement = dom.window.HTMLTextAreaElement;
   globalThis.Node = dom.window.Node;
   globalThis.browser = {
+    permissions: { contains: async () => true },
     tabs: { query: async () => [] },
     cookies: {
       async getAll({ storeId }) {

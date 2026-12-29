@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Privacy Containers (Dev)",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Choose a proxy, set headers and site rules, and manage cookies and storage for each Firefox Container.",
   "icons": {
     "48": "res/icon-48.png",
@@ -29,7 +29,7 @@
     "tabs"
   ],
   "host_permissions": [
-    "<all_urls>"
+    "*://*/*"
   ],
   "optional_permissions": ["browsingData"],
   "action": {
@@ -52,7 +52,7 @@
       "resources": [
         "blocked/blocked.html"
       ],
-      "matches": ["<all_urls>"]
+      "matches": ["*://*/*"]
     }
   ],
   "commands": {

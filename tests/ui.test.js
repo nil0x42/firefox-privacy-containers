@@ -110,7 +110,7 @@ test("declares a Firefox Manifest V3 event page without widening host access", (
   assert.deepStrictEqual(manifest.background.scripts, ["background/app.js"]);
   assert.strictEqual(manifest.background.type, "module");
   assert.ok(manifest.action);
-  assert.deepStrictEqual(manifest.host_permissions, ["<all_urls>"]);
+  assert.deepStrictEqual(manifest.host_permissions, ["*://*/*"]);
   assert.deepStrictEqual(manifest.optional_permissions, ["browsingData"]);
   assert.ok(!manifest.permissions.includes("browsingData"));
   assert.strictEqual(manifest.permissions.includes("<all_urls>"), false);
@@ -142,7 +142,7 @@ test("declares a Firefox Manifest V3 event page without widening host access", (
       resources: [
         "blocked/blocked.html",
       ],
-      matches: ["<all_urls>"],
+      matches: ["*://*/*"],
     },
   ]);
   assert.strictEqual(manifest.browser_specific_settings.gecko.strict_min_version, "142.0");

@@ -69,6 +69,7 @@ test("renders and runs popup actions for the active web tab", async () => {
   globalThis.window = dom.window;
   globalThis.document = dom.window.document;
   globalThis.browser = {
+    permissions: { contains: async () => true },
     runtime: {
       getURL: (value) => `moz-extension://test/${value}`,
       openOptionsPage: async () => undefined,
@@ -215,6 +216,12 @@ test("renders and runs popup actions for the active web tab", async () => {
     await main();
     assert.match(documentValue.getElementById("tab-context").textContent, /RouteUnavailable/);
     assert.match(documentValue.getElementById("tab-context").textContent, /Cookies2/);
+    assert.ok(documentValue.querySelector(".site-data-link"));
+
+    globalThis.browser.permissions.contains = async () => false;
+    await main();
+    assert.match(documentValue.getElementById("status").textContent, /Site access is off.*Site Data/);
+    assert.match(documentValue.getElementById("tab-context").textContent, /CookiesUnavailable/);
     assert.ok(documentValue.querySelector(".site-data-link"));
 
     globalThis.browser.tabs.query = async () => [{ ...active, cookieStoreId: undefined }];

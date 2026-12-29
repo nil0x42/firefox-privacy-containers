@@ -133,6 +133,7 @@
   margin-top: 0.25rem;
 }
 
+#site-access,
 #site-feedback {
   padding: 0.6rem 0.9rem;
   border-radius: var(--radius-control);

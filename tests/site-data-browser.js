@@ -66,7 +66,7 @@ export function siteBrowser(t, html = "") {
     browsingData: {
       async remove(options, types) { removals.push({ options, types }); },
     },
-    permissions: { request: async () => true },
+    permissions: { contains: async () => true, request: async () => true },
     runtime: { getBrowserInfo: async () => ({ version: "146.0" }) },
   };
   Object.assign(globalThis, { browser: api, window, document: window.document });

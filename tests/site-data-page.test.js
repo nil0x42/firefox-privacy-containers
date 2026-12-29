@@ -58,6 +58,31 @@ function mount(t) {
   return { ...fixture, manager, q, all, click, field, input, key, add, media, locks };
 }
 
+test("limited site access is visible and granting it reloads the same filters", async (t) => {
+  const { api, manager, q, add, jar } = mount(t);
+  let allowed = false;
+  const requests = [];
+  api.permissions.contains = async () => allowed;
+  api.permissions.request = async (request) => {
+    requests.push(request);
+    return allowed;
+  };
+  await manager.refresh();
+  add("#site-domains", "example.test");
+  assert.equal(q("#site-access").hidden, false);
+  assert.deepEqual(requests, []);
+  await q("#site-access button").onclick();
+  assert.deepEqual(requests, [{ origins: ["*://*/*"] }]);
+  assert.equal(q("#site-access").hidden, false);
+
+  allowed = true;
+  jar.push(cookie({ domain: "example.test" }), cookie({ domain: "elsewhere.test" }));
+  await q("#site-access button").onclick();
+  assert.equal(q("#site-access").hidden, true);
+  assert.equal(q(".site-host").textContent, "example.test");
+  assert.equal(q("tbody").rows.length, 1);
+});
+
 test("filters support keyboard navigation, pasted hosts, tag removal and reset", async (t) => {
   const { jar, window, manager, q, input, key, add, click, all } = mount(t);
   jar.push(cookie({ domain: "api.example.test" }), cookie({ name: "<title>", storeId: WORK }),

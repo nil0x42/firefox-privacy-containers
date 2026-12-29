@@ -33,6 +33,8 @@ function showDetails(node, title, lines) {
 export function createSiteData(root, { renderTag, withContainerStateLock }) {
   root.append(document.getElementById("site-data-template").content.cloneNode(true));
   const view = root.querySelector(".site-data");
+  const access = view.querySelector("#site-access");
+  const websites = { origins: ["*://*/*"] };
   const search = view.querySelector("#site-search");
   const subdomains = view.querySelector("#site-subdomains");
   const reset = view.querySelector("#site-reset");
@@ -154,6 +156,13 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
     view.querySelector("#site-domains").replaceChildren(domainPicker.root);
   }
 
+  access.querySelector("button").onclick = async () => {
+    try {
+      if (await browser.permissions.request(websites) && !signal.aborted) await refresh();
+    } catch {
+      notify("Check this extension’s site permissions in Firefox and refresh.");
+    }
+  };
   search.oninput = () => {
     if (!changeFilters({ search: search.value })) search.value = filters.search;
   };
@@ -187,11 +196,13 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
     view.querySelector("#site-count").textContent = data ? "Refreshing site data…" : "Loading site data…";
     unavailable.hidden = true;
     try {
-      const [containers, tab] = await Promise.all([
+      const [containers, tab, hasAccess] = await Promise.all([
         initialContainers ?? browser.contextualIdentities.query({}),
         pendingSource ? browser.tabs.get(Number(pendingSource)) : null,
+        browser.permissions.contains(websites).catch(() => false),
       ]);
       if (signal.aborted) return;
+      access.hidden = hasAccess;
       choices = getContainerChoices(containers);
       if (pendingSource) {
         const source = pageTarget(tab);

@@ -317,10 +317,16 @@ function renderTabContext(context, cookieCount) {
 async function loadTabContext() {
   if (!state.tab?.cookieStoreId) return renderTabContext();
   const { cookieStoreId, url } = state.tab;
-  const [context, cookies] = await Promise.allSettled([
+  const { protocol, hostname } = new URL(url);
+  const [context, cookies, access] = await Promise.allSettled([
     browser.runtime.sendMessage({ type: "tab:context", cookieStoreId, url }),
     getCookies(browser, cookieStoreId, { url }),
+    browser.permissions.contains({ origins: [`${protocol}//${hostname}/*`] }),
   ]);
+  if (access.value === false) {
+    showStatus("Site access is off. Enable it in Site Data or Firefox settings.", true);
+    return renderTabContext({ container: context.value?.container });
+  }
   renderTabContext(context.value, cookies.value?.length);
 }
 
