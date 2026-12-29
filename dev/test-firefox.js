@@ -11,7 +11,7 @@ import webExt from "web-ext";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const manifest = JSON.parse(await readFile(path.join(root, "manifest.json")));
-const archive = path.join(root, "dist", `privacy-containers-${manifest.version}.xpi`);
+const archive = path.join(root, "dist/amo", `privacy-containers-${manifest.version}.xpi`);
 const tempDir = await mkdtemp(path.join(os.tmpdir(), "privacy-containers-firefox-"));
 const stage = path.join(tempDir, "addon");
 const requests = [];

@@ -5,21 +5,26 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 root_dir=$(cd -- "$script_dir/.." && pwd)
 cd "$root_dir"
 
-version=$(sed -nE 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' manifest.json | head -n 1)
-archive="dist/privacy-containers-${version}.xpi"
+version=$(node -p "require('./manifest.json').version")
+archive="dist/amo/privacy-containers-${version}.xpi"
+dev_archive="dist/privacy-containers-dev.xpi"
 
 TZ=UTC bash dev/package-addon.sh
-first_hash=$(sha256sum "$archive" | cut -d ' ' -f 1)
+first_hash=$(sha256sum "$archive" "$dev_archive")
 (
   umask 077
   TZ=GMT+8 bash dev/package-addon.sh
 )
-second_hash=$(sha256sum "$archive" | cut -d ' ' -f 1)
-
-if [[ "$first_hash" != "$second_hash" ]]; then
-  printf 'Package is not reproducible: %s != %s\n' "$first_hash" "$second_hash" >&2
-  exit 1
-fi
+sha256sum --check <<< "$first_hash"
+unzip -p "$dev_archive" manifest.json | cmp - manifest.json
+unzip -p "$archive" manifest.json | node --input-type=module -e '
+  import assert from "node:assert/strict";
+  import { readFileSync } from "node:fs";
+  const expected = JSON.parse(readFileSync("manifest.json"));
+  expected.name = expected.action.default_title = "Privacy Containers";
+  expected.browser_specific_settings.gecko.id = "privacy-containers@addon";
+  assert.deepEqual(JSON.parse(readFileSync(0)), expected);
+'
 
 # Check the complete, sorted archive listing. Extra files fail just like missing ones.
 {

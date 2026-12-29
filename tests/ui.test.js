@@ -91,10 +91,11 @@ test("replaces notifications by purpose", async () => {
 });
 
 
-test("preserves the published add-on ID and keeps release versions in sync", () => {
+test("isolates temporary installs and keeps release versions in sync", () => {
   const manifest = readProjectJson("manifest.json");
   const lock = readProjectJson("package-lock.json");
-  assert.strictEqual(manifest.browser_specific_settings.gecko.id, "privacy-containers@addon");
+  assert.strictEqual(manifest.browser_specific_settings.gecko.id, "privacy-containers-dev@addon");
+  assert.strictEqual(manifest.name, "Privacy Containers (Dev)");
   assert.strictEqual(manifest.version, readProjectJson("package.json").version);
   assert.strictEqual(lock.version, manifest.version);
   assert.strictEqual(lock.packages[""].version, manifest.version);
