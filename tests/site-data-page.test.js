@@ -70,6 +70,8 @@ test("limited site access is visible and granting it reloads the same filters", 
   await manager.refresh();
   add("#site-domains", "example.test");
   assert.equal(q("#site-access").hidden, false);
+  assert.match(q("#site-empty").textContent, /Check site access/);
+  assert.doesNotMatch(q("#site-empty").textContent, /Clear sites/);
   assert.deepEqual(requests, []);
   await q("#site-access button").onclick();
   assert.deepEqual(requests, [{ origins: ["*://*/*"] }]);
@@ -79,6 +81,7 @@ test("limited site access is visible and granting it reloads the same filters", 
   jar.push(cookie({ domain: "example.test" }), cookie({ domain: "elsewhere.test" }));
   await q("#site-access button").onclick();
   assert.equal(q("#site-access").hidden, true);
+  assert.doesNotMatch(q("#site-empty").textContent, /Check site access/);
   assert.equal(q(".site-host").textContent, "example.test");
   assert.equal(q("tbody").rows.length, 1);
 });
@@ -230,15 +233,17 @@ test("global and shift selection span pages, survive sorting and drop hidden row
 });
 
 test("refresh and individual edits keep the visible page until its last entry is deleted", async (t) => {
-  const { jar, manager, q, click, field, input } = mount(t);
+  const { api, jar, manager, q, click, field, input } = mount(t);
   for (let i = 1; i <= 101; i++) jar.push(cookie({ name: "key" + i }));
   await manager.refresh();
   click("#site-next");
   click("tbody input");
   const row = q(".site-name");
+  api.permissions.contains = async () => false;
   const refreshing = manager.refresh();
   assert.equal(q(".site-name"), row);
   await refreshing;
+  assert.equal(q("#site-access").hidden, false);
   assert.equal(q(".site-name").textContent, "key101");
   assert.equal(q("tbody input").checked, false);
 

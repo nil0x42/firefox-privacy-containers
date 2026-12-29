@@ -205,7 +205,7 @@ export function createSiteTable(root, { renderTag, open, onDelete, signal }) {
   }
 
   function update(source, containers, criteria, message) {
-    const refresh = filters === criteria && source !== rows && !message;
+    const refresh = filters === criteria && source !== rows;
     filters = criteria;
     choices = containers;
     // Filter the same ordered snapshot on each keystroke.

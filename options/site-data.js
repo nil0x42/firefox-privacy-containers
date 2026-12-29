@@ -95,7 +95,8 @@ export function createSiteData(root, { renderTag, withContainerStateLock }) {
   }
 
   function applyFilters() {
-    const counts = table.update(data.entries, choices, filters);
+    const message = access.hidden ? "" : "No entries visible. Check site access above.";
+    const counts = table.update(data.entries, choices, filters, message);
     const issues = data.unavailable.filter((site) => matchesSite(site, filters) &&
       (!filters.types.length || (site.type ? filters.types.includes(site.type) :
         filters.types.some((type) => type !== "cookie"))));
