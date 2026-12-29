@@ -19,6 +19,7 @@
     "package:check": "bash dev/check-package.sh",
     "smoke:firefox": "npm run package && node dev/test-firefox.js --smoke",
     "test:firefox": "npm run smoke:firefox && node dev/test-firefox.js",
+    "test:upgrade": "node dev/test-firefox.js --upgrade",
     "test": "node --test tests/*.test.js"
   },
   "devDependencies": {
